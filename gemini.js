@@ -75,11 +75,14 @@ export function enrichPrompt(text, { year }) {
 }
 
 // The generateContent body: one prompt, and an answer in JSON. The model thinks "high" by default,
-// which can take over a minute; "low" is its lowest level. No output limit: thinking counts against it.
+// which can take over a minute; "low" is its lowest level. The output limit counts thinking too, so it
+// leaves room for both, and stops a runaway answer from running on for minutes.
 export function requestBody(prompt) {
   return {
     contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { responseMimeType: "application/json", temperature: 0.2, thinkingConfig: { thinkingLevel: "low" } },
+    generationConfig: {
+      responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: "low" },
+    },
   };
 }
 
@@ -92,14 +95,21 @@ export function answerText(response) {
   return text || null;
 }
 
-// JSON from Gemini's text, also when it is wrapped in a ``` block. Null when it doesn't parse.
+// JSON from Gemini's text: the whole text, or the object in it when it is wrapped in a ``` block
+// or a sentence. Null when it doesn't parse.
 export function parseJson(text) {
-  const body = String(text ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  try {
-    return JSON.parse(body);
-  } catch {
-    return null;
+  const body = String(text ?? "").trim();
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  for (const candidate of [body, start !== -1 && end > start ? body.slice(start, end + 1) : null]) {
+    if (candidate === null) continue;
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // try the next
+    }
   }
+  return null;
 }
 
 const isText = (v) => typeof v === "string" && v.trim() !== "" && !/^(null|onbekend|unknown|n\/a)$/i.test(v.trim());

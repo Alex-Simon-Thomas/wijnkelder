@@ -43,10 +43,12 @@ test("the typed name stays on one line, without quotes, at most 200 characters",
   assert.ok(long.includes(`"${"x".repeat(200)}"`) && !long.includes("x".repeat(201)));
 });
 
-test("the request asks for JSON with one prompt and no search grounding", () => {
+test("the request is one prompt, low thinking, a bounded JSON answer and no search grounding", () => {
   const body = requestBody("vraag");
   assert.deepEqual(body.contents, [{ role: "user", parts: [{ text: "vraag" }] }]);
   assert.equal(body.generationConfig.responseMimeType, "application/json");
+  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "low");
+  assert.ok(body.generationConfig.maxOutputTokens >= 2048);
   assert.equal(body.tools, undefined);
 });
 
@@ -114,6 +116,8 @@ test("thought parts are skipped, and a thought signature next to the answer is f
 test("an answer in a ``` block is read too", () => {
   const { values } = enrichFromAnswer(answer("```json\n" + JSON.stringify(riscal) + "\n```"), { year: YEAR });
   assert.equal(values.producer, "Marqués de Riscal");
+  const chatty = enrichFromAnswer(answer(`Hier is de wijn:\n${JSON.stringify(riscal)}\nProost!`), { year: YEAR });
+  assert.equal(chatty.values.region, "Rioja");
 });
 
 test("broken JSON, an empty answer, a blocked answer or a list is unusable", () => {
