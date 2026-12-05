@@ -57,27 +57,27 @@ export const nameOf = (email) => firstName(email, people());
 
 // ---- Showing a screen ----
 
-let tapMove = DIRECTION.none; // the direction of the tap being handled, for the screens it shows
+let tapDirectionNow = DIRECTION.none; // the direction of the tap being handled, for the screens it shows
 let transition = null; // the view transition on screen, until it ends
 let drawId = 0; // goes up with every show(): a slower, older draw is for no one
 let afterDraw = null; // what waits for the next draw, while one is pending
 
 // Runs `task` (the part of a tap that runs at once) with the direction its screens move in.
 export function duringTap(direction, task) {
-  tapMove = direction;
+  tapDirectionNow = direction;
   try {
     return task();
   } finally {
-    tapMove = DIRECTION.none;
+    tapDirectionNow = DIRECTION.none;
   }
 }
 
 // Puts a screen on: `direction` (DIRECTION in motion.js) says how it moves in. By default the
 // tap's direction, so a deeper screen slides in, back slides out, and the nav tabs cross-fade;
-// outside a tap (busy, errors, the screen after a write) it changes at once. Without View
+// outside a tap (the screen after a write) it changes at once, and so do busy and errors always. Without View
 // Transitions every screen changes at once, as before. A new screen skips any that is still moving.
 // Returns the ViewTransition, or null, for code that waits on its `finished`.
-export function show(html, direction = tapMove) {
+export function show(html, direction = tapDirectionNow) {
   const id = ++drawId;
   afterDraw ??= []; // what waited for a screen that was skipped waits for this one
   const draw = () => {
@@ -86,7 +86,13 @@ export function show(html, direction = tapMove) {
     app.querySelector("[tabindex='-1']")?.focus();
     const waiting = afterDraw;
     afterDraw = null;
-    waiting.forEach((task) => task());
+    for (const task of waiting) {
+      try {
+        task();
+      } catch (err) {
+        console.error(err); // one failing task never keeps the others from running
+      }
+    }
   };
   if (direction === DIRECTION.none || !document.startViewTransition) {
     skipTransition();

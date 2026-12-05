@@ -95,11 +95,14 @@
 }
 
 /* Motion: one set of durations and easings for every animation, the same in all four themes.
-   Material 3 values (md.sys.motion): short3, medium2, long2; standard, emphasized decelerate for what
-   enters, emphasized accelerate for what leaves. The spring (stiffness 700, damping ratio 0.6) is for
-   presses, stars and sheets, with --dur-long; without linear() it is a curve with a slight overshoot. */
+   Material 3 values (md.sys.motion): short3, medium1 for what leaves, medium2, long2; standard;
+   emphasized decelerate for what enters, emphasized accelerate for what leaves.
+   The spring is for presses, stars and sheets, with --dur-long: stiffness 700 as Material's default
+   spatial spring, but damping ratio 0.6 instead of its 0.9, which barely overshoots; a press and a
+   star pop need the visible bounce (about 10%). Without linear() it is a curve with a slight overshoot. */
 :root {
   --dur-short: 150ms;
+  --dur-medium-exit: 250ms;
   --dur-medium: 300ms;
   --dur-long: 500ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
@@ -411,9 +414,9 @@ button.step .txt b { color: var(--accent); }
 .nav { view-transition-name: nav; }
 .toast { view-transition-name: toast; }
 
-[data-nav="forward"]::view-transition-old(root) { animation: var(--dur-medium) var(--ease-standard) both slide-to-left; }
+[data-nav="forward"]::view-transition-old(root) { animation: var(--dur-medium-exit) var(--ease-standard) both slide-to-left; }
 [data-nav="forward"]::view-transition-new(root) { animation: var(--dur-medium) var(--ease-standard) both slide-from-right; }
-[data-nav="back"]::view-transition-old(root) { animation: var(--dur-medium) var(--ease-standard) both slide-to-right; }
+[data-nav="back"]::view-transition-old(root) { animation: var(--dur-medium-exit) var(--ease-standard) both slide-to-right; }
 [data-nav="back"]::view-transition-new(root) { animation: var(--dur-medium) var(--ease-standard) both slide-from-left; }
 [data-nav="tab"]::view-transition-old(root) { animation: var(--dur-short) var(--ease-standard) both fade-out; }
 [data-nav="tab"]::view-transition-new(root) { animation: var(--dur-medium) var(--ease-standard) both fade-in; }
@@ -425,8 +428,10 @@ button.step .txt b { color: var(--accent); }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
 
-/* Reduce motion: no sliding, every screen change is a short cross-fade. */
+/* Reduce motion: no sliding, every screen change is a short cross-fade, and the nav and the toast
+   don't move to their new place either. */
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) { animation: none; }
   [data-nav]::view-transition-old(root) { animation: var(--dur-short) var(--ease-standard) both fade-out; }
   [data-nav]::view-transition-new(root) { animation: var(--dur-short) var(--ease-standard) both fade-in; }
 }

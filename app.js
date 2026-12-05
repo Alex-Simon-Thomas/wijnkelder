@@ -16,7 +16,7 @@ import {
   saveWine, addToExisting, addAsSeparate, startEdit, leaveEdit, openBottle, undoOpen, addOne, pickStar, saveScore,
 } from "./writes.js";
 import { enrichWine, saveKey } from "./gemini-flow.js";
-import { createTapLock, ENRICH } from "./taps.js";
+import { createTapLock, ENRICH, SCREEN_ACTIONS } from "./taps.js";
 import { LIST, PLACE, KEY_FROM, listOf } from "./places.js";
 
 // Registers the service worker so the app opens with no signal.
@@ -102,8 +102,9 @@ app.addEventListener("click", (event) => {
 });
 
 // A tap while a screen is still moving ends that move, on the new screen, and still counts. The
-// finger went down on the moving picture (the browser sends that to <html>) and comes up on the new
-// screen, so the browser clicks <html>: the click goes on to what is under the finger now.
+// finger went down on the moving picture (the browser sends that to <html>) or on the screen being
+// replaced, so the click lands on no control: it goes on to what is under the finger now. Only to a
+// screen change or a field: a tap aimed at the old screen never writes on the new one.
 let tapSkipped = false;
 document.addEventListener("pointerdown", () => {
   tapSkipped = skipTransition();
@@ -111,12 +112,12 @@ document.addEventListener("pointerdown", () => {
 document.addEventListener("click", (event) => {
   const skipped = tapSkipped;
   tapSkipped = false;
-  if (!skipped || event.target !== document.documentElement) return;
+  if (!skipped || event.target.closest?.("[data-action], a, label, input, select, textarea")) return;
   const { clientX: x, clientY: y } = event;
   whenDrawn(() => { // the skipped move may draw its screen a moment later
-    const control = document.elementFromPoint(x, y)?.closest("button, a, label, input, select, textarea");
+    const control = document.elementFromPoint(x, y)?.closest("[data-action], input, select, textarea");
     if (control?.matches("input, select, textarea")) control.focus();
-    else control?.click();
+    else if (SCREEN_ACTIONS.has(control?.dataset.action)) control.click();
   });
 }, { capture: true });
 

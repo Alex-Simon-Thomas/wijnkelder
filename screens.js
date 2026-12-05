@@ -9,6 +9,7 @@ import { state, app, session, device, show, whenDrawn, takeNotice, geminiKey } f
 import { showCellar } from "./cellar-screens.js";
 import { showAdd } from "./add-screen.js";
 import { KEY_FROM } from "./places.js";
+import { DIRECTION } from "./motion.js";
 
 export function showSignIn() {
   show(`${header()}
@@ -41,7 +42,7 @@ export function showPickProblem(code) {
 }
 
 export function showBusy(text) {
-  show(`${header()}<p class="busy" role="status">${esc(text)}</p>`);
+  show(`${header()}<p class="busy" role="status">${esc(text)}</p>`, DIRECTION.none);
 }
 
 // The kelder is known but the Google token ran out: one tap renews it (a popup needs a tap).
@@ -149,5 +150,5 @@ export function showError(code, { landed = false } = {}) {
       primary: true,
       before: landed ? "Je wijziging is opgeslagen, maar je kelder kon daarna niet opnieuw worden gelezen." : "",
     })}
-    ${below}`);
+    ${below}`, DIRECTION.none);
 }
