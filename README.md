@@ -4,7 +4,7 @@ Een gedeelde wijnkelder op je telefoon. Jij en je partner zien dezelfde wijnlijs
 
 **Openen:** https://alex-simon-thomas.github.io/wijnkelder/
 
-> Dit is een vroege versie: je kunt inloggen, een kelder maken, wijnen met de hand toevoegen en je kelder doorzoeken en filteren. Scores, Gedronken en wijnadvies komen in volgende updates.
+> Dit is een vroege versie. Je kunt een kelder maken en met je partner delen, wijnen toevoegen (met de hand, of aangevuld door Gemini), flessen openen, scores geven en je kelder doorzoeken, ook zonder verbinding. Wijnadvies bij een gerecht komt in een volgende update.
 
 ## Installeren op je telefoon
 

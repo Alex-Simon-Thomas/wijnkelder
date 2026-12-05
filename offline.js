@@ -2,7 +2,7 @@
 // One copy, for the signed-in account and its kelder; signing out clears it. Of the Instellingen
 // tab only the first names are kept: the Gemini-sleutel never goes into the phone's copy.
 // Takes the storage as an argument so Node can test it with a stand-in for localStorage.
-import { NAME_PREFIX, peopleFromSettings } from "./tasting.js";
+import { NAME_PREFIX, peopleFromSettings, sameEmail } from "./tasting.js";
 
 const KEY = "wijnkelder.offline";
 
@@ -11,8 +11,6 @@ const KEY = "wijnkelder.offline";
 export function isOnline(nav = globalThis.navigator) {
   return nav?.onLine ?? true;
 }
-
-const sameEmail = (a, b) => Boolean(a) && Boolean(b) && a.toLowerCase() === b.toLowerCase();
 
 // Only the "naam <email>" rows: an allowlist, so a setting added later stays off the phone too.
 const namesOnly = (settings) => Object.fromEntries(

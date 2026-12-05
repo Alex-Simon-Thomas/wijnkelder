@@ -21,7 +21,7 @@ const cellar = () => ({
   wines: [{ id: "w1", name: "Clos du Pin", vintage: 2020, stock: 1, grapes: [], pairings: [], row: 2 }],
   scores: [{ wine: "w1", person: "alex@example.com", stars: 4, note: "" }],
   opened: [{ wine: "w1", date: "2026-12-05", person: "alex@example.com" }],
-  settings: { versie: 1, "gemini-sleutel": "AIza-secret", "naam alex@example.com": "Alex" },
+  settings: { versie: 1, "gemini-sleutel": "sleutel-van-het-huishouden", "naam alex@example.com": "Alex" },
   people: new Map([["alex@example.com", "Alex"]]),
 });
 
@@ -44,7 +44,7 @@ test("the Gemini-sleutel and other settings never reach the phone's copy", () =>
   const storage = fakeStorage();
   createOfflineStore(storage).save("alex@example.com", "sheet-1", cellar());
   const raw = [...storage.data.values()].join("");
-  assert.doesNotMatch(raw, /AIza-secret/);
+  assert.doesNotMatch(raw, /sleutel-van-het-huishouden/);
   assert.doesNotMatch(raw, /gemini/i);
   const copy = createOfflineStore(storage).load("alex@example.com", "sheet-1");
   assert.deepEqual(copy.cellar.settings, { "naam alex@example.com": "Alex" });
@@ -53,7 +53,7 @@ test("the Gemini-sleutel and other settings never reach the phone's copy", () =>
 test("saving does not change the kelder in memory", () => {
   const live = cellar();
   createOfflineStore(fakeStorage()).save("alex@example.com", "sheet-1", live);
-  assert.equal(live.settings["gemini-sleutel"], "AIza-secret");
+  assert.equal(live.settings["gemini-sleutel"], "sleutel-van-het-huishouden");
   assert.ok(live.people instanceof Map);
 });
 

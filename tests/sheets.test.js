@@ -142,6 +142,25 @@ test("a new kelder records its version in Instellingen", () => {
   assert.deepEqual(settingsFromRows(values), { versie: SCHEMA_VERSION });
 });
 
+test("of two rows with the same setting the first counts, the row a new value is written to", () => {
+  const values = [["sleutel", "waarde"], ["gemini-sleutel", "eerste"], ["gemini-sleutel", "tweede"]];
+  assert.equal(settingsFromRows(values)["gemini-sleutel"], "eerste");
+  assert.equal(settingRowsFromValues(values)["gemini-sleutel"], 2);
+});
+
+test("a price typed as Dutch text reads right, with or without thousands", () => {
+  const price = (text) => {
+    const row = header.map(() => "");
+    row[header.indexOf("naam")] = "X";
+    row[header.indexOf("prijs")] = text;
+    return wineFromRow(row, header).price;
+  };
+  assert.equal(price("14,99"), 14.99);
+  assert.equal(price("1.234,50"), 1234.5);
+  assert.equal(price("14.99"), 14.99);
+  assert.equal(price("veel"), null);
+});
+
 test("missingTabs names the tabs a spreadsheet lacks", () => {
   const all = { sheets: Object.values(TABS).map((title) => ({ properties: { title } })) };
   assert.deepEqual(missingTabs(all), []);

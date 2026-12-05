@@ -15,10 +15,10 @@ const answer = (text) => ({ candidates: [{ content: { role: "model", parts: [{ t
 const json = (data) => answer(JSON.stringify(data));
 
 const riscal = {
-  producer: "Marqués de Riscal", name: "Reserva", vintage: 2019, type: "rood", grapes: ["tempranillo", "graciano"],
-  country: "Spanje", region: "Rioja", beschrijving: "Klassieke Rioja van een van de oudste bodega's.",
-  proefnotities: "Rijp rood fruit, vanille en leer.", gerechten: ["lamsbout", "chorizo", "manchego"],
-  drinkvenster: { van: 2023, tot: 2032 },
+  producer: "Marqués de Riscal", name: "Reserva", vintage: 2019, wineType: "rood", grapes: ["tempranillo", "graciano"],
+  country: "Spanje", region: "Rioja", description: "Klassieke Rioja van een van de oudste bodega's.",
+  tastingNotes: "Rijp rood fruit, vanille en leer.", pairings: ["lamsbout", "chorizo", "manchego"],
+  drinkingWindow: { from: 2023, to: 2032 },
 };
 
 // ---- Prompt ----
@@ -28,8 +28,8 @@ test("the prompt is Dutch, holds the typed name and asks for every field of the 
   assert.match(prompt, /Vul de gegevens aan van deze wijn/);
   assert.match(prompt, /"Marqués de Riscal Reserva 2019"/);
   assert.match(prompt, /Antwoord alleen met JSON/);
-  for (const key of ["producer", "name", "vintage", "type", "grapes", "country", "region", "beschrijving",
-    "proefnotities", "gerechten", "drinkvenster"]) {
+  for (const key of ["producer", "name", "vintage", "wineType", "grapes", "country", "region", "description",
+    "tastingNotes", "pairings", "drinkingWindow"]) {
     assert.match(prompt, new RegExp(`"${key}"`), key);
   }
   assert.match(prompt, /rood, wit, rosé, bubbels, dessert/);
@@ -58,7 +58,7 @@ test("a good answer fills every form field as text the form accepts", () => {
   const { values, filled } = enrichFromAnswer(json(riscal), { year: YEAR });
   assert.deepEqual(values, {
     producer: "Marqués de Riscal", name: "Reserva", vintage: "2019", wineType: "red", grapes: "tempranillo, graciano",
-    country: "Spanje", region: "Rioja", description: riscal.beschrijving, tastingNotes: riscal.proefnotities,
+    country: "Spanje", region: "Rioja", description: riscal.description, tastingNotes: riscal.tastingNotes,
     pairings: "lamsbout, chorizo, manchego", drinkFrom: "2023", drinkTo: "2032",
   });
   assert.equal(filled.length, 12);
@@ -70,8 +70,8 @@ test("a good answer fills every form field as text the form accepts", () => {
 
 test("a partial answer fills only the usable fields", () => {
   const { values, filled } = enrichFromAnswer(json({
-    producer: "Ruinart", name: null, vintage: null, type: "Bubbels", grapes: [], country: "onbekend",
-    region: "Champagne", beschrijving: "", proefnotities: null, gerechten: null, drinkvenster: null,
+    producer: "Ruinart", name: null, vintage: null, wineType: "Bubbels", grapes: [], country: "onbekend",
+    region: "Champagne", description: "", tastingNotes: null, pairings: null, drinkingWindow: null,
   }), { year: YEAR });
   assert.deepEqual(values, { producer: "Ruinart", region: "Champagne", wineType: "sparkling" });
   assert.deepEqual(filled.sort(), ["producer", "region", "wineType"]);
@@ -79,7 +79,7 @@ test("a partial answer fills only the usable fields", () => {
 
 test("NV, a type with or without accent, a grape list as text, and years as text are understood", () => {
   const { values } = enrichFromAnswer(json({
-    name: "Brut", vintage: "nv", type: "Rose", grapes: "pinot noir; chardonnay", drinkvenster: { van: "2025", tot: null },
+    name: "Brut", vintage: "nv", wineType: "Rose", grapes: "pinot noir; chardonnay", drinkingWindow: { from: "2025", to: null },
   }), { year: YEAR });
   assert.equal(values.vintage, "NV");
   assert.equal(values.wineType, "rose");
@@ -90,14 +90,14 @@ test("NV, a type with or without accent, a grape list as text, and years as text
 
 test("unusable values are dropped: unknown type, impossible vintage, a window that ends before it starts", () => {
   const { values } = enrichFromAnswer(json({
-    name: "X", type: "oranje", vintage: 2099, drinkvenster: { van: 2030, tot: 2020 },
+    name: "X", wineType: "oranje", vintage: 2099, drinkingWindow: { from: 2030, to: 2020 },
   }), { year: YEAR });
   assert.deepEqual(values, { name: "X" });
 });
 
 test("list items lose commas, so the form keeps them as one item; at most 8, no doubles", () => {
   const { values } = enrichFromAnswer(json({
-    name: "X", gerechten: ["lamsbout, rozemarijn", "kaas", "kaas", 7, ...Array(10).fill(0).map((_, i) => `gerecht ${i}`)],
+    name: "X", pairings: ["lamsbout, rozemarijn", "kaas", "kaas", 7, ...Array(10).fill(0).map((_, i) => `gerecht ${i}`)],
   }), { year: YEAR });
   const pairings = wineFromForm({ ...values, wineType: "red" }, { year: YEAR }).wine.pairings;
   assert.equal(pairings[0], "lamsbout en rozemarijn");
@@ -128,7 +128,8 @@ test("broken JSON, an empty answer, a blocked answer or a list is unusable", () 
   unusable({ candidates: [{ finishReason: "SAFETY" }] });
   unusable({ promptFeedback: { blockReason: "OTHER" } });
   unusable(answer("[1, 2]"));
-  unusable(json({ producer: null, name: "null", type: "onbekend" }));
+  unusable(answer('[{"name": "A"}, {"name": "B"}]'));
+  unusable(json({ producer: null, name: "null", wineType: "onbekend" }));
   assert.equal(parseJson("geen json"), null);
 });
 
@@ -161,9 +162,13 @@ test("a bad key points to Settings: invalid, denied or unauthorised", () => {
 
 test("other errors stay general, and no error carries Google's message text", () => {
   const bad = errorFromResponse(400, { error: { status: "INVALID_ARGUMENT", message: `bad request ${KEY}` } });
-  assert.equal(bad.code, "gemini-error");
   assert.equal(errorFromResponse(500, null).code, "gemini-error");
   assert.ok(!bad.message.includes("bad request"));
+});
+
+test("a model that is gone or refuses the request is a model error, not a key error", () => {
+  assert.equal(errorFromResponse(404, { error: { status: "NOT_FOUND" } }).code, "gemini-model");
+  assert.equal(errorFromResponse(400, { error: { status: "INVALID_ARGUMENT", message: "unknown field" } }).code, "gemini-model");
 });
 
 test("an overloaded or timed-out Gemini is busy: try again in a minute", () => {
@@ -258,6 +263,17 @@ test("a busy first model, or one at its daily limit, passes the prompt to the ba
     assert.equal((await enrich(KEY, "Riscal", { year: YEAR, ...fake })).values.producer, "Marqués de Riscal");
     assert.deepEqual(fake.models, MODELS);
   }
+});
+
+test("a model that is gone passes the prompt to the backup", async () => {
+  const fake = perModel({ [MODELS[0]]: [404, { error: { status: "NOT_FOUND" } }], [MODELS[1]]: [200, { ok: true }] });
+  assert.deepEqual(await ask(KEY, {}, fake), { ok: true });
+  assert.deepEqual(fake.models, MODELS);
+});
+
+test("one wine wrapped in a list is read as that wine", () => {
+  const { values } = enrichFromAnswer(answer('[{"producer": "Ruinart", "wineType": "bubbels"}]'), { year: YEAR });
+  assert.deepEqual(values, { producer: "Ruinart", wineType: "sparkling" });
 });
 
 test("a bad key stops at once, without trying the backup", async () => {

@@ -17,6 +17,28 @@ test("a new phone has no account, token or kelder", () => {
   assert.equal(s.cellarId(), null);
 });
 
+test("the token lives in its own storage and never with the account", () => {
+  const storage = fakeStorage();
+  const tab = fakeStorage();
+  const s = createSession(storage, undefined, tab);
+  s.signedIn(alex, { accessToken: "t", expiresAt: Date.now() + 3600_000 });
+  assert.equal(s.token(), "t");
+  assert.doesNotMatch(storage.getItem("wijnkelder.session"), /"t"|accessToken/);
+  // The app closed and opened again: a new tab storage, so no token, but still signed in.
+  const next = createSession(storage, undefined, fakeStorage());
+  assert.equal(next.token(), null);
+  assert.deepEqual(next.account(), alex);
+});
+
+test("a token an earlier release kept with the account is removed and never used", () => {
+  const storage = fakeStorage();
+  storage.setItem("wijnkelder.session", JSON.stringify({ account: alex, token: { accessToken: "old", expiresAt: Date.now() + 3600_000 } }));
+  const s = createSession(storage, undefined, fakeStorage());
+  assert.equal(s.token(), null);
+  assert.doesNotMatch(storage.getItem("wijnkelder.session"), /old/);
+  assert.deepEqual(s.account(), alex);
+});
+
 test("the kelder id is remembered across launches", () => {
   const storage = fakeStorage();
   const first = createSession(storage);

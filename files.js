@@ -13,6 +13,8 @@ self.APP_FILES = [
   "tasting.js",
   "offline.js",
   "gemini.js",
+  "device.js",
+  "errors.js",
   "privacy.html",
   "voorwaarden.html",
   "manifest.webmanifest",

@@ -1,7 +1,10 @@
-// Gemini: the household's own key (ADR 0004), the Aanvullen prompt, and checking its answer.
+// Gemini: the household's own key, the Aanvullen prompt, and checking its answer.
 // Everything except `generate` is pure, so Node's test runner checks it without calling Gemini.
 // The key only ever goes in the x-goog-api-key header: never in a URL, a log or an error.
 import { WINE_TYPES } from "./sheets.js";
+import { normalize } from "./cellar.js";
+import { isOnline } from "./offline.js";
+import { AppError } from "./errors.js";
 
 // The one place the models are named, in the order they are tried. Both are free, without free search
 // grounding (so none is asked for), and each has its own daily limit. Flash-lite answers fast; the next
@@ -16,13 +19,9 @@ export const GEMINI_KEY_SETTING = "gemini-sleutel";
 export const GEMINI_KEY_PAGE = "https://aistudio.google.com/apikey";
 
 // Codes the screens know: gemini-key (bad key), gemini-limit (daily limit), gemini-busy (per minute),
-// gemini-unusable (no usable answer), offline, gemini-error (anything else).
-export class GeminiError extends Error {
-  constructor(code, detail) {
-    super(detail ? `${code}: ${detail}` : code);
-    this.code = code;
-  }
-}
+// gemini-unusable (no usable answer), offline, gemini-error (anything else). gemini-model (a model that
+// is gone or refuses the request) only passes the prompt on to the next model.
+export class GeminiError extends AppError {}
 
 // A pasted key without spaces or quotes around it, or null if it can't be one.
 export function cleanKey(text) {
@@ -42,14 +41,14 @@ const SHAPE = `{
   "producer": "naam van de producent of null",
   "name": "naam van de wijn zonder producent en jaartal, of null",
   "vintage": 2019,
-  "type": "rood",
+  "wineType": "rood",
   "grapes": ["druif"],
   "country": "land in het Nederlands",
   "region": "regio of appellation",
-  "beschrijving": "2 of 3 zinnen over producent, streek en stijl",
-  "proefnotities": "1 of 2 zinnen over geur en smaak",
-  "gerechten": ["kort gerecht"],
-  "drinkvenster": { "van": 2024, "tot": 2030 }
+  "description": "2 of 3 zinnen over producent, streek en stijl",
+  "tastingNotes": "1 of 2 zinnen over geur en smaak",
+  "pairings": ["kort gerecht"],
+  "drinkingWindow": { "from": 2024, "to": 2030 }
 }`;
 
 // The name as the person typed it, on one line and without quotes that could end the prompt's quote.
@@ -67,11 +66,11 @@ export function enrichPrompt(text, { year }) {
     SHAPE,
     "",
     "Regels:",
-    `- type is een van: ${Object.values(WINE_TYPES).join(", ")}.`,
+    `- wineType is een van: ${Object.values(WINE_TYPES).join(", ")}.`,
     '- vintage is het jaartal uit de naam als een getal, "NV" voor een wijn zonder jaargang, of null als het jaartal niet in de naam staat.',
-    "- grapes en gerechten zijn lijsten met korte namen zonder komma's. Geef 3 tot 5 gerechten.",
-    "- country, beschrijving, proefnotities en gerechten in het Nederlands.",
-    `- drinkvenster: de jaren waarin deze wijn op zijn best is. Het is nu ${year}.`,
+    "- grapes en pairings zijn lijsten met korte namen zonder komma's. pairings zijn 3 tot 5 gerechten bij de wijn.",
+    "- country, description, tastingNotes en pairings in het Nederlands.",
+    `- drinkingWindow: de jaren waarin deze wijn op zijn best is. Het is nu ${year}.`,
     "- Gebruik null voor wat je niet weet. Verzin geen producent of jaartal.",
   ].join("\n");
 }
@@ -131,14 +130,12 @@ const asYear = (v) => {
   return Number.isInteger(n) ? n : null;
 };
 
-// Lower case without accents, so "Rosé", "rose" and "ROSE" are the same.
-const plain = (s) => s.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-
+// "Rosé", "rose" and "ROSE" are the same type.
 function wineType(v) {
   if (!isText(v)) return null;
-  const t = plain(v);
+  const t = normalize(v);
   const aliases = { mousserend: "sparkling", schuimwijn: "sparkling", zoet: "dessert" };
-  const found = Object.entries(WINE_TYPES).find(([code, dutch]) => t === code || t === plain(dutch));
+  const found = Object.entries(WINE_TYPES).find(([code, dutch]) => t === code || t === normalize(dutch));
   return found ? found[0] : aliases[t] ?? null;
 }
 
@@ -146,7 +143,9 @@ function wineType(v) {
 // `values` holds text for each usable field, as the Toevoegen form takes it; `filled` lists their keys.
 // Throws GeminiError "gemini-unusable" when nothing in the answer is usable.
 export function enrichFromAnswer(response, { year }) {
-  const data = parseJson(answerText(response));
+  const parsed = parseJson(answerText(response));
+  // One wine wrapped in a list is still that wine.
+  const data = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     const why = response?.candidates?.[0]?.finishReason ?? response?.promptFeedback?.blockReason ?? "no candidate";
     throw new GeminiError("gemini-unusable", `no JSON object (${why})`);
@@ -160,9 +159,9 @@ export function enrichFromAnswer(response, { year }) {
   put("name", short(data.name, 100));
   put("country", short(data.country, 60));
   put("region", short(data.region, 100));
-  put("description", short(data.beschrijving, 1000));
-  put("tastingNotes", short(data.proefnotities, 1000));
-  put("wineType", wineType(data.type));
+  put("description", short(data.description, 1000));
+  put("tastingNotes", short(data.tastingNotes, 1000));
+  put("wineType", wineType(data.wineType));
 
   if (isText(data.vintage) && /^\s*nv\s*$/i.test(data.vintage)) put("vintage", "NV");
   else {
@@ -172,13 +171,13 @@ export function enrichFromAnswer(response, { year }) {
 
   const grapes = list(data.grapes);
   if (grapes.length) values.grapes = grapes.join(", ");
-  const pairings = list(data.gerechten);
+  const pairings = list(data.pairings);
   if (pairings.length) values.pairings = pairings.join(", ");
 
-  const win = data.drinkvenster && typeof data.drinkvenster === "object" ? data.drinkvenster : {};
+  const drinkingWindow = data.drinkingWindow && typeof data.drinkingWindow === "object" ? data.drinkingWindow : {};
   const ok = (y) => y !== null && y >= 1800 && y <= 2200;
-  const from = asYear(win.van);
-  const to = asYear(win.tot);
+  const from = asYear(drinkingWindow.from);
+  const to = asYear(drinkingWindow.to);
   if (ok(from) && ok(to) && from > to) {
     // A window that ends before it starts is unusable as a whole.
   } else {
@@ -217,6 +216,8 @@ export function errorFromResponse(status, body) {
   }
   // Overloaded or timed out on Google's side: worth trying again in a minute.
   if (status === 503 || status === 504) return new GeminiError("gemini-busy", detail);
+  // The model is gone, or refuses this request: the next model may still answer.
+  if (status === 404 || status === 400) return new GeminiError("gemini-model", detail);
   return new GeminiError("gemini-error", detail);
 }
 
@@ -228,7 +229,7 @@ const TIMEOUT_MS = 30_000;
 
 // Sends one prompt to one model and returns the parsed response. `fetcher` is fetch, or a stand-in in tests.
 export async function generate(key, body, {
-  model = MODELS[0], fetcher = globalThis.fetch, online = () => navigator.onLine, timeoutMs = TIMEOUT_MS,
+  model = MODELS[0], fetcher = globalThis.fetch, online = isOnline, timeoutMs = TIMEOUT_MS,
 } = {}) {
   if (!online()) throw new GeminiError("offline");
   const controller = new AbortController();
@@ -261,11 +262,12 @@ async function readResponse(response, signal) {
   return json;
 }
 
-const RETRY_ELSEWHERE = new Set(["gemini-busy", "gemini-limit"]);
+const RETRY_ELSEWHERE = new Set(["gemini-busy", "gemini-limit", "gemini-model"]);
 
-// Sends one prompt to the first model that answers. A busy model or one at its daily limit passes the
-// prompt on to the next; any other failure (a bad key, no connection) stops at once. When every model
-// failed, the daily limit is reported only if all of them reached it: otherwise a minute may be enough.
+// Sends one prompt to the first model that answers. A busy model, one at its daily limit or one that
+// is gone passes the prompt on to the next; any other failure (a bad key, no connection) stops at once.
+// When every model failed, the daily limit is reported only if all of them reached it: otherwise a
+// minute may be enough.
 export async function ask(key, body, options = {}) {
   const failures = [];
   for (const model of MODELS) {
@@ -276,7 +278,7 @@ export async function ask(key, body, options = {}) {
       failures.push(err);
     }
   }
-  throw failures.find((e) => e.code === "gemini-busy") ?? failures.at(-1);
+  throw failures.find((e) => e.code === "gemini-busy") ?? failures.find((e) => e.code === "gemini-limit") ?? failures.at(-1);
 }
 
 // Fills in a wine from what the person typed: { values, filled } for the form.

@@ -33,17 +33,18 @@ export function isDrinkNow(wine, year) {
 }
 
 // Where a wine stands against its drinkvenster: "now", "early", "late", or null without one.
-export function windowState(wine, year) {
+export function drinkingWindowState(wine, year) {
   if (wine.drinkFrom == null && wine.drinkTo == null) return null;
   if (isDrinkNow(wine, year)) return "now";
   return wine.drinkFrom != null && year < wine.drinkFrom ? "early" : "late";
 }
 
-// Every word of the query must appear in the name, producer, a grape or the region.
+// Every word of the query must appear in the name, producer, region, country, a grape or a gerecht.
 export function matchesSearch(wine, query) {
   const words = normalize(query).split(" ").filter(Boolean);
   if (!words.length) return true;
-  const haystack = normalize([wine.name, wine.producer, wine.region, ...(wine.grapes ?? [])].join(" "));
+  const haystack = normalize(
+    [wine.name, wine.producer, wine.region, wine.country, ...(wine.grapes ?? []), ...(wine.pairings ?? [])].join(" "));
   return words.every((w) => haystack.includes(w));
 }
 

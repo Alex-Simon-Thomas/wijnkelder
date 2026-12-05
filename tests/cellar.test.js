@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CHIPS, normalize, isDrinkNow, windowState, matchesSearch, visibleWines, cellarSummary, findDuplicate, wineTitle,
+  CHIPS, normalize, isDrinkNow, drinkingWindowState, matchesSearch, visibleWines, cellarSummary, findDuplicate, wineTitle,
   googleSearchUrl,
 } from "../cellar.js";
 
@@ -47,8 +47,11 @@ test("every word of the search must match somewhere", () => {
   assert.equal(matchesSearch(chablis, "fevre tempranillo"), false);
 });
 
-test("search does not look in the country or the notes", () => {
-  assert.equal(matchesSearch({ ...riscal, country: "Spanje", tastingNotes: "kers" }, "spanje"), false);
+test("search looks in the country and the gerechten too, but not in the notes", () => {
+  const wine = { ...riscal, country: "Spanje", pairings: ["lamsbout", "manchego"], tastingNotes: "kers" };
+  assert.equal(matchesSearch(wine, "spanje"), true);
+  assert.equal(matchesSearch(wine, "lamsbout rioja"), true);
+  assert.equal(matchesSearch(wine, "kers"), false);
 });
 
 test("the chips filter on type and on nu drinken", () => {
@@ -86,11 +89,11 @@ test("nu drinken with half a window, or none", () => {
   assert.equal(isDrinkNow({ drinkFrom: null, drinkTo: null }, 2026), false);
 });
 
-test("windowState says early, now or late", () => {
-  assert.equal(windowState(riscal, YEAR), "now");
-  assert.equal(windowState(chablis, YEAR), "early");
-  assert.equal(windowState(angel, YEAR), "late");
-  assert.equal(windowState(ruinart, YEAR), null);
+test("drinkingWindowState says early, now or late", () => {
+  assert.equal(drinkingWindowState(riscal, YEAR), "now");
+  assert.equal(drinkingWindowState(chablis, YEAR), "early");
+  assert.equal(drinkingWindowState(angel, YEAR), "late");
+  assert.equal(drinkingWindowState(ruinart, YEAR), null);
 });
 
 test("the header counts bottles in stock, and those of them nu op hun best", () => {

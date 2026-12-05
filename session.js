@@ -1,40 +1,48 @@
-// What the phone remembers between launches: who is signed in, their Google token while it
-// lasts, and the kelder id per account (so signing out and back in reopens the same kelder).
-// Takes the storage as an argument so Node can test it with a stand-in for localStorage.
+// What the phone remembers between launches: who is signed in, and the kelder id per account (so
+// signing out and back in reopens the same kelder). The Google token is kept apart, in
+// `tokenStorage`: the app gives it the open tab's own storage, so the token is gone when the app
+// closes and nothing else on this site can read it.
+// Takes the storages as arguments so Node can test it with stand-ins.
 
 const KEY = "wijnkelder.session";
+const TOKEN_KEY = "wijnkelder.token";
 // Treat a token as gone a minute early, so a call never starts with one about to expire.
 const MARGIN_MS = 60_000;
 
-export function createSession(storage, now = () => Date.now()) {
-  const read = () => {
+export function createSession(storage, now = () => Date.now(), tokenStorage = storage) {
+  const parse = (store, key) => {
     try {
-      return JSON.parse(storage.getItem(KEY)) ?? {};
+      return JSON.parse(store.getItem(key)) ?? {};
     } catch {
       return {};
     }
   };
+  // An earlier release kept the token with the rest: it is never read, and gone after the next write.
+  const read = () => {
+    const { token: _old, ...rest } = parse(storage, KEY);
+    return rest;
+  };
   const write = (data) => storage.setItem(KEY, JSON.stringify(data));
   const update = (change) => write({ ...read(), ...change });
+  const keepToken = (token) => tokenStorage.setItem(TOKEN_KEY, JSON.stringify(token ?? null));
+  if ("token" in parse(storage, KEY)) write(read());
 
   return {
     account: () => read().account ?? null,
     token() {
-      const { token } = read();
-      return token && token.expiresAt - MARGIN_MS > now() ? token.accessToken : null;
+      const token = parse(tokenStorage, TOKEN_KEY);
+      return token.accessToken && token.expiresAt - MARGIN_MS > now() ? token.accessToken : null;
     },
     cellarId() {
       const { account, cellars } = read();
       return account ? cellars?.[account.email] ?? null : null;
     },
     signedIn(account, token) {
-      update({ account, token });
-    },
-    refreshed(token) {
-      update({ token });
+      update({ account });
+      keepToken(token);
     },
     tokenExpired() {
-      update({ token: null });
+      keepToken(null);
     },
     rememberCellar(cellarId) {
       const { account, cellars } = read();
@@ -42,7 +50,8 @@ export function createSession(storage, now = () => Date.now()) {
       update({ cellars: { ...cellars, [account.email]: cellarId } });
     },
     signedOut() {
-      update({ account: null, token: null });
+      update({ account: null });
+      keepToken(null);
     },
   };
 }

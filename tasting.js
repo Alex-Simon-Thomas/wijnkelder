@@ -7,7 +7,7 @@ import {
 } from "./sheets.js";
 import { normalize, wineTitle } from "./cellar.js";
 
-const sameEmail = (a, b) => Boolean(a) && Boolean(b) && a.toLowerCase() === b.toLowerCase();
+export const sameEmail = (a, b) => Boolean(a) && Boolean(b) && a.toLowerCase() === b.toLowerCase();
 
 // ---- People ----
 

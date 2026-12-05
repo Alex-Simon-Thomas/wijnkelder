@@ -2,8 +2,10 @@
 // Browser only. Every failure becomes an AppError with a code the screens know.
 import { newCellarRequest, missingTabs, wineToRow, cellRange, HEADERS, TABS } from "./sheets.js";
 import { cellarFromValues } from "./tasting.js";
+import { isOnline } from "./offline.js";
+import { AppError } from "./errors.js";
 
-// Public by design (ADR 0003): browser sign-in has no secret.
+// Public by design: browser sign-in has no secret.
 const CLIENT_ID = "285089346931-kg2sol4mbbeg8tdrr2l9bkbcmr2as328.apps.googleusercontent.com";
 const DRIVE_FILE = "https://www.googleapis.com/auth/drive.file";
 export const SCOPES = `openid email profile ${DRIVE_FILE}`;
@@ -11,13 +13,8 @@ export const SCOPES = `openid email profile ${DRIVE_FILE}`;
 const GIS_SRC = "https://accounts.google.com/gsi/client";
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
-// Codes: cancelled, popup-blocked, no-drive-access, offline, expired, not-found, not-a-cellar, unknown.
-export class AppError extends Error {
-  constructor(code, detail) {
-    super(detail ? `${code}: ${detail}` : code);
-    this.code = code;
-  }
-}
+// Codes: cancelled, popup-blocked, no-drive-access, offline, expired, read-only, not-found, not-a-cellar, unknown.
+export { AppError };
 
 let gisReady;
 // Call at startup: if the script only loads on the tap, Safari may block the popup that follows.
@@ -74,7 +71,7 @@ export async function signIn({ hint } = {}) {
 }
 
 async function call(url, token, { method = "GET", body } = {}) {
-  if (!navigator.onLine) throw new AppError("offline");
+  if (!isOnline()) throw new AppError("offline");
   let response;
   try {
     response = await fetch(url, {
@@ -122,7 +119,7 @@ export async function readCellar(token, cellarId) {
 }
 
 
-// Reads the named tabs in one call, for the re-read just before a write (ADR 0001).
+// Reads the named tabs in one call, for the re-read just before a write.
 // Tabs not named come back empty; `sheetIds` are passed through for the write's requests.
 export async function readTabs(token, cellarId, tabs, sheetIds = {}) {
   const ranges = tabs.map((t) => `ranges=${encodeURIComponent(`'${t}'`)}`).join("&");
@@ -194,7 +191,7 @@ export function loadPicker() {
 }
 
 // Opens Google's file picker on Google Sheets files, shared ones first, and resolves with the
-// picked sheet's id. Picking grants this app that one sheet under drive.file (ADR 0001).
+// picked sheet's id. Picking grants this app that one sheet under drive.file.
 export async function pickSheet(token) {
   await loadPicker();
   const { picker } = google;

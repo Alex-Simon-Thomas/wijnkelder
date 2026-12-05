@@ -6,9 +6,9 @@ import {
 } from "./google.js";
 import { enrich, testKey, cleanKey, keyHint, GEMINI_KEY_SETTING, GEMINI_KEY_PAGE, GeminiError } from "./gemini.js";
 import { createSession } from "./session.js";
-import { newWineId, cellRange, wineCellRequest, settingRequest, TABS, WINE_TYPES } from "./sheets.js";
+import { newWineId, cellRange, wineCellRequest, wineHeader, settingRequest, TABS, WINE_TYPES } from "./sheets.js";
 import {
-  CHIPS, typeLabel, visibleWines, cellarSummary, windowState, wineTitle, findDuplicate, inStock, googleSearchUrl,
+  CHIPS, typeLabel, visibleWines, cellarSummary, drinkingWindowState, wineTitle, findDuplicate, inStock, googleSearchUrl,
 } from "./cellar.js";
 import { wineFromForm, wineToForm, changedFields } from "./wine-form.js";
 import {
@@ -16,6 +16,7 @@ import {
   adoptIds, idRequests,
 } from "./tasting.js";
 import { createOfflineStore, storedLine, isOnline } from "./offline.js";
+import { THEMES, createDevice, applyTheme, isInstalled } from "./device.js";
 
 // Registers the service worker so the app opens with no signal.
 // updateViaCache "none": the update check skips the HTTP cache for sw.js and files.js.
@@ -24,8 +25,12 @@ if ("serviceWorker" in navigator) {
     .catch((err) => console.error("Service worker failed to register", err));
 }
 
-const session = createSession(localStorage);
+// The Google token stays in this tab's own storage: gone when the app closes, and out of reach of
+// anything else on this site.
+const session = createSession(localStorage, undefined, sessionStorage);
 const offlineStore = createOfflineStore(localStorage);
+const device = createDevice(localStorage);
+applyTheme(device.theme());
 const app = document.getElementById("app");
 let cellar = null; // { title, header, wines } once read
 let offlineSince = null; // when the stored copy on screen was read, until the kelder is read again
@@ -133,7 +138,7 @@ function redrawStored() {
 // The Kelder list, a wine or Gedronken, whichever the person was on.
 function showCurrent() {
   if (current.name === "wine") return showWine(current.id, current.from);
-  return current.name === "finished" ? showFinished() : showKelder();
+  return current.name === "finished" ? showFinished() : showCellar();
 }
 
 // A short bar that says why nothing happened; the screen, and anything typed on it, stays.
@@ -172,7 +177,7 @@ const NAV = [
 
 // Actions that only change the screen. They never wait on Google, so they are never locked.
 const SCREEN_ACTIONS = new Set([
-  "chip", "settings", "back", "choose", "wine", "wine-back", "edit", "star", "key-setup", "key-skip", "key-cancel",
+  "chip", "settings", "back", "choose", "wine", "wine-back", "edit", "star", "key-setup", "key-skip", "key-cancel", "hint-close",
   ...NAV.map(([key]) => `nav-${key}`),
 ]);
 
@@ -193,10 +198,10 @@ function bottleIcon(wineType, width = 20, height = 54) {
 // ---- Kelder ----
 
 // The drinkvenster on a card: its years, and whether it is nu drinken.
-function windowText(wine) {
+function drinkingWindowText(wine) {
   const { drinkFrom: from, drinkTo: to } = wine;
   const years = from != null && to != null ? `${from}–${to}` : from != null ? `vanaf ${from}` : `tot ${to}`;
-  switch (windowState(wine, thisYear())) {
+  switch (drinkingWindowState(wine, thisYear())) {
     case "now": return to != null ? `nu drinken, tot ${to}` : "nu drinken";
     case "early": return years;
     case "late": return `${years}, voorbij`;
@@ -232,7 +237,7 @@ function scoresShort(wine) {
 // A wine on the Kelder list or Gedronken. The card opens the wine; `extra` sits beside it.
 function wineCard(wine, { from = "cellar", foot, extra = "" } = {}) {
   const where = [wine.region ?? wine.country, wine.grapes.join(", ")].filter(Boolean).join(" · ");
-  const footText = foot ?? [bottles(wine.stock), windowText(wine)].filter(Boolean).join(" · ");
+  const footText = foot ?? [bottles(wine.stock), drinkingWindowText(wine)].filter(Boolean).join(" · ");
   const scores = scoresShort(wine);
   return `<article class="card wine"><button class="wine-open" data-action="wine" data-id="${esc(wine.id)}" data-from="${from}">
     ${bottleIcon(wine.wineType)}
@@ -252,7 +257,7 @@ function listHtml() {
   }
   const wines = visibleWines(cellar.wines, { ...view, year: thisYear() });
   if (!wines.length) {
-    const why = view.chip === "drinkNow" && !cellar.wines.some((w) => inStock(w) && windowState(w, thisYear()))
+    const why = view.chip === "drinkNow" && !cellar.wines.some((w) => inStock(w) && drinkingWindowState(w, thisYear()))
       ? " Nu drinken werkt voor wijnen met een drinkvenster, en die heeft nog geen van je wijnen."
       : "";
     return `${top}<p class="muted center">Geen wijnen gevonden.${why}</p>`;
@@ -265,7 +270,7 @@ function chipsHtml() {
     aria-pressed="${c.key === view.chip}">${esc(c.label)}</button>`).join("");
 }
 
-function showKelder() {
+function showCellar() {
   current = { name: "cellar" };
   endEdit();
   const { bottles: n, drinkNow } = cellarSummary(cellar.wines, thisYear());
@@ -275,7 +280,15 @@ function showKelder() {
       <div class="chips" role="group" aria-label="Filter">${chipsHtml()}</div>`
     : "";
   show(`${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true })}
-    ${offlineLine()}${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
+    ${offlineLine()}${installHint()}${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
+}
+
+// How to put the app on the home screen, until it runs from there or the hint is closed.
+function installHint() {
+  if (isInstalled() || device.hintClosed()) return "";
+  return `<section class="card hint" role="note">
+    <p><b>Zet Wijnkelder op je beginscherm.</b> iPhone: tik in Safari op Deel en dan op Zet op beginscherm. Android: tik in Chrome op ⋮ en dan op App installeren.</p>
+    <button class="link" data-action="hint-close">Verbergen</button></section>`;
 }
 
 // Search and chips redraw only the list, so the keyboard stays open while typing.
@@ -460,7 +473,7 @@ function keyBack(from, saved = "") {
     return showAdd();
   }
   notice = saved;
-  return from === "settings" ? showSettings() : showKelder();
+  return from === "settings" ? showSettings() : showCellar();
 }
 
 // Three steps to a key in Google AI Studio, a field to paste it, and a test before saving.
@@ -559,17 +572,17 @@ function scoresHtml(wine) {
 
 function showWine(id, from = "cellar") {
   const wine = cellar?.wines.find((w) => w.id === id);
-  if (!wine) return from === "finished" ? showFinished() : showKelder();
+  if (!wine) return from === "finished" ? showFinished() : showCellar();
   current = { name: "wine", id, from };
   endEdit();
   const opened = openedFor(cellar.opened, wine.id);
   const where = [wine.wineType ? typeLabel(wine.wineType) : null, wine.region, wine.country].filter(Boolean).join(" · ");
   const top = noticeHtml();
   const title = [wine.name ?? wine.producer ?? "Naamloze wijn", wine.vintage].filter((p) => p != null).join(" ");
-  const windowLine = windowText(wine);
+  const drinkingWindowLine = drinkingWindowText(wine);
   const pairings = wine.pairings.length
     ? `<ul class="tags">${wine.pairings.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : `<p class="muted">—</p>`;
-  const drinkWindow = [wine.drinkFrom, wine.drinkTo].some((y) => y != null) ? `${wine.drinkFrom ?? "…"}–${wine.drinkTo ?? "…"}` : null;
+  const drinkingWindowYears = [wine.drinkFrom, wine.drinkTo].some((y) => y != null) ? `${wine.drinkFrom ?? "…"}–${wine.drinkTo ?? "…"}` : null;
   show(`<header class="head"><button class="icon-btn back" data-action="back" aria-label="Terug">‹</button>
       <h1 tabindex="-1">${from === "finished" ? "Gedronken" : "Wijn"}</h1></header>
     ${offlineLine()}${top}
@@ -577,7 +590,7 @@ function showWine(id, from = "cellar") {
       <div class="txt">${wine.producer && wine.name ? `<p class="muted">${esc(wine.producer)}</p>` : ""}
         <h2>${esc(title)}</h2>
         ${where ? `<p class="muted">${esc(where)}</p>` : ""}
-        <p class="stock">${wine.stock > 0 ? bottles(wine.stock) : "Gedronken, geen flessen meer"}${windowLine ? ` · ${esc(windowLine)}` : ""}</p>
+        <p class="stock">${wine.stock > 0 ? bottles(wine.stock) : "Gedronken, geen flessen meer"}${drinkingWindowLine ? ` · ${esc(drinkingWindowLine)}` : ""}</p>
       </div></section>
     <div class="actions">
       <button class="btn primary" data-action="open-bottle"${wine.stock > 0 ? "" : " disabled"}>Fles open</button>
@@ -591,7 +604,7 @@ function showWine(id, from = "cellar") {
       ${fieldRow("Producent", wine.producer)}${fieldRow("Naam", wine.name)}${fieldRow("Jaargang", wine.vintage)}
       ${fieldRow("Type", wine.wineType ? typeLabel(wine.wineType) : null)}${fieldRow("Druiven", wine.grapes.join(", "))}
       ${fieldRow("Land", wine.country)}${fieldRow("Regio", wine.region)}${fieldRow("Voorraad", bottles(wine.stock))}
-      ${fieldRow("Drinkvenster", drinkWindow)}${fieldRow("Prijs", priceText(wine.price))}${fieldRow("Winkel", wine.shop)}
+      ${fieldRow("Drinkvenster", drinkingWindowYears)}${fieldRow("Prijs", priceText(wine.price))}${fieldRow("Winkel", wine.shop)}
       ${fieldRow("Cadeau of gelegenheid", wine.occasion)}${fieldRow("Toegevoegd", dateLabel(wine.added))}
     </dl></section>
     <section class="card"><h2>Geopend</h2>
@@ -676,14 +689,15 @@ function geminiRow() {
 function showSettings() {
   const account = session.account();
   const id = session.cellarId();
-  const top = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
-  notice = "";
+  const theme = device.theme();
   show(`<header class="head"><button class="icon-btn back" data-action="back" aria-label="Terug">‹</button><h1 tabindex="-1">Instellingen</h1></header>
-    ${top}
+    ${noticeHtml()}
     <section class="card rows">
       <div><span class="muted small">Ingelogd als</span><b>${esc(account.name)}</b><span class="muted">${esc(account.email)}</span></div>
       ${id ? `<div><span class="muted small">Kelder</span><b>${esc(cellar?.title ?? "Wijnkelder")}</b></div>` : ""}
       ${cellar ? geminiRow() : ""}
+      <div><label class="muted small" for="theme">Thema op deze telefoon</label>
+        <select id="theme">${THEMES.map((t) => `<option value="${t.key}"${t.key === theme ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select></div>
     </section>
     ${id ? `<section class="card">
       <h2>Deel met je partner</h2>
@@ -703,6 +717,7 @@ const MESSAGES = {
   expired: "Je verbinding met Google is verlopen. Log even opnieuw in.",
   offline: "Geen verbinding. Controleer je internet en probeer het opnieuw.",
   "read-only": "Je mag deze kelder alleen bekijken. Vraag de eigenaar om je in Google Sheets bewerker van de sheet te maken en probeer het dan opnieuw.",
+  "no-columns": "In het tabblad Wijnen ontbreken de kolomkoppen 'naam' en 'producent' in rij 1. Zet de kolomkoppen terug in de eerste rij van je sheet en probeer het opnieuw.",
   "not-found": "Je kelder kan niet worden geopend. Misschien is de sheet verwijderd of staat hij in de prullenbak van Google Drive, of is hij niet meer met je gedeeld. Haal hem terug, vraag je partner hem opnieuw te delen, of kies een andere kelder.",
   "not-a-cellar": "Deze sheet is geen Wijnkelder: de tabbladen Wijnen, Scores, Geopend en Instellingen ontbreken.",
 };
@@ -797,11 +812,11 @@ function showStored() {
   if (!copy) return false;
   cellar = copy.cellar;
   offlineSince = copy.savedAt;
-  showKelder();
+  showCellar();
   return true;
 }
 
-async function openCellar(token = session.token(), next = showKelder) {
+async function openCellar(token = session.token(), next = showCellar) {
   // Offline the stored copy opens at once, even after the Google token ran out.
   if (!isOnline() && showStored()) return;
   if (!token) return showReconnect();
@@ -836,13 +851,13 @@ async function saved(token, message, { list = false, wrote = true } = {}) {
   notice = message;
   if (list || current.name === "cellar") {
     view = { query: "", chip: "all" };
-    return showKelder();
+    return showCellar();
   }
   return showCurrent();
 }
 
 // Every write: a token first (from the tap, so Google's popup may open), then a fresh read of the
-// tabs it changes just before writing (ADR 0001), so two phones don't undo each other's bottles.
+// tabs it changes just before writing, so two phones don't undo each other's bottles.
 // A failure offers `retry`; an expired token asks for a tap.
 async function write(busyText, retry, task, tabs = [TABS.wines]) {
   if (!requireConnection()) return;
@@ -873,6 +888,8 @@ async function wineGone(token) {
 }
 
 async function addWine(token, cols, wine) {
+  // Without these columns the row would be saved empty (a title above the header row, say).
+  if (!cellRange(cols, "name", 2) && !cellRange(cols, "producer", 2)) throw new AppError("no-columns");
   const row = { ...wine, id: newWineId(), added: today() };
   await appendWine(token, session.cellarId(), cols, row);
   await saved(token, `${wineTitle(row)} staat in je kelder.`, { list: true });
@@ -914,18 +931,21 @@ function saveEdit(values) {
   return write("De wijn wordt opgeslagen…", () => saveEdit(values), async (token, fresh) => {
     const now = fresh.wines.find((w) => w.id === id);
     if (!now) return wineGone(token);
-    const requests = changedFields(before, wine)
-      .map((key) => wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, now.row, key, wine[key]))
-      .filter(Boolean);
+    const changes = changedFields(before, wine)
+      .map((key) => ({ key, request: wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, now.row, key, wine[key]) }));
+    const requests = changes.map((c) => c.request).filter(Boolean);
+    // A changed field whose column is gone from the sheet can't be saved: say which.
+    const lost = changes.filter((c) => !c.request).map((c) => wineHeader(c.key));
+    const lostLine = lost.length ? ` Niet opgeslagen: ${lost.join(", ")} (de kolom ontbreekt in je sheet).` : "";
     await applyRequests(token, session.cellarId(), requests.length ? [...requests, ...idRequests(fresh, now)] : []);
     // Bewerken ends when the wine shows again, so a retry after a failed read still knows what it edits.
-    await saved(token, requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd.", { wrote: requests.length > 0 });
+    await saved(token, `${requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd."}${lostLine}`, { wrote: requests.length > 0 });
   });
 }
 
 function startEdit() {
   const wine = cellar.wines.find((w) => w.id === current.id);
-  if (!wine) return showKelder();
+  if (!wine) return showCellar();
   const values = wineToForm(wine);
   // Compare against the form's own reading of the wine, so an untouched field never counts as changed.
   // Bewerken borrows the form: a wine typed on Toevoegen and not saved yet waits in `adding`.
@@ -1065,7 +1085,7 @@ async function partnerCellar() {
     session.rememberCellar(id);
     keep(id);
     await keepIds(token);
-    showKelder();
+    showCellar();
   } catch (err) {
     if (err.code === "expired") session.tokenExpired();
     cellar = null;
@@ -1102,7 +1122,7 @@ const actions = {
   back: () => {
     if (!cellar) return start();
     if (current.name === "wine" && current.from === "finished") return showFinished();
-    return showKelder();
+    return showCellar();
   },
   wine: (button) => {
     scoreDraft = null;
@@ -1119,15 +1139,19 @@ const actions = {
     view.chip = button.dataset.chip;
     refreshList();
   },
-  "nav-cellar": () => (cellar ? showKelder() : start()),
+  "nav-cellar": () => (cellar ? showCellar() : start()),
   "nav-add": () => {
     if (editing) endEdit();
     showAdd();
   },
   "nav-wineAdvice": () => showSoon("wineAdvice", "Wat eten we", "Typ een gerecht en krijg wijnadvies uit je eigen kelder."),
   "nav-finished": () => (cellar ? showFinished() : start()),
+  "hint-close": (button) => {
+    device.closeHint();
+    button.closest(".hint").remove();
+  },
   "key-setup": (button) => showKeySetup({ from: button.dataset.from }),
-  "key-skip": () => showKelder(),
+  "key-skip": () => showCellar(),
   "key-cancel": (button) => keyBack(button.dataset.from),
   "dup-add": addToExisting,
   "dup-new": addAsSeparate,
@@ -1147,20 +1171,22 @@ const actions = {
 // Taps that open a Google window may always start over: if Google never reports a closed popup
 // or picker, they'd stay locked.
 const SIGN_IN = new Set(["sign-in", "reconnect", "refresh", "retry", "partner-cellar"]);
-let busy = false;
+const locked = { write: false, enrich: false };
 
 // One tap at a time: no second kelder or second wine from a double tap. Screen changes are never
 // locked, and without a token a waiting tap is stuck at Google's popup, so a new one may start over
 // (its sign-in replaces the old popup) instead of leaving the app dead.
+// Aanvullen has its own lock: it waits on Gemini for up to a minute, and Opslaan must work meanwhile.
 async function run(name, button, task) {
   if (SCREEN_ACTIONS.has(name)) return task();
-  if (busy && !SIGN_IN.has(name) && session.token()) return;
-  busy = true;
+  const lock = name === "enrich" ? "enrich" : "write";
+  if (locked[lock] && (lock === "enrich" || (!SIGN_IN.has(name) && session.token()))) return;
+  locked[lock] = true;
   button.disabled = true;
   try {
     await task();
   } finally {
-    busy = false;
+    locked[lock] = false;
     if (button.isConnected) button.disabled = false;
   }
 }
@@ -1179,6 +1205,13 @@ app.addEventListener("submit", (event) => {
   if (form.id === "key-form") return run("save-key", button, () => saveKey(form.elements.key.value, form.dataset.from));
   if (form.id === "score-form") return run("save", button, () => saveScore(form.elements.note.value));
   run("save", button, () => saveWine(typedOnAdd()));
+});
+
+// The theme changes at once and is remembered on this phone.
+app.addEventListener("change", (event) => {
+  if (event.target.id !== "theme") return;
+  device.setTheme(event.target.value);
+  applyTheme(device.theme());
 });
 
 // Typing in the search field filters the list at once, with no AI. Typing on Toevoegen is kept as

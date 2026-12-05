@@ -93,6 +93,14 @@ body {
 
 .muted { color: var(--muted); font-size: 0.875rem; }
 
+.hint { font-size: 0.875rem; }
+.hint p { margin: 0 0 6px; }
+
+.rows select {
+  font: inherit; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 4px;
+}
+
 .head-text { flex: 1; min-width: 0; }
 .meta { color: var(--muted); font-size: 0.85rem; margin: 2px 0 0; }
 /* While the screen shows the copy from the last read, with no connection. */

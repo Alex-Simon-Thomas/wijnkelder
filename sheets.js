@@ -34,10 +34,14 @@ export const WINE_COLUMNS = [
   { key: "added", header: "toegevoegd", kind: "text" },
 ];
 
+// Scores and Geopend columns: code name to the Dutch header. Read by header, like Wijnen.
+export const SCORE_COLUMNS = { wineId: "wijn", person: "persoon", stars: "sterren", note: "notitie", date: "datum" };
+export const OPENED_COLUMNS = { wineId: "wijn", date: "datum", person: "persoon" };
+
 export const HEADERS = {
   [TABS.wines]: WINE_COLUMNS.map((c) => c.header),
-  [TABS.scores]: ["wijn", "persoon", "sterren", "notitie", "datum"],
-  [TABS.opened]: ["wijn", "datum", "persoon"],
+  [TABS.scores]: Object.values(SCORE_COLUMNS),
+  [TABS.opened]: Object.values(OPENED_COLUMNS),
   [TABS.settings]: ["sleutel", "waarde"],
 };
 
@@ -58,13 +62,22 @@ export function newWineId() {
 
 const isBlank = (v) => v === undefined || v === null || String(v).trim() === "";
 
+// A header cell as the app compares it: no case, no spaces around it.
+const headerKey = (h) => String(h ?? "").trim().toLowerCase();
+
+// A number typed as text. With a comma it is Dutch: "1.234,50" has points for thousands.
+function numberFromText(text) {
+  const s = String(text).trim();
+  return Number(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s);
+}
+
 function parseCell(value, kind) {
   if (kind === "list") {
     return isBlank(value) ? [] : String(value).split(";").map((s) => s.trim()).filter(Boolean);
   }
   if (isBlank(value)) return null;
   if (kind === "int" || kind === "number") {
-    const n = typeof value === "number" ? value : Number(String(value).trim().replace(",", "."));
+    const n = typeof value === "number" ? value : numberFromText(value);
     if (!Number.isFinite(n)) return null;
     return kind === "int" ? Math.trunc(n) : n;
   }
@@ -91,7 +104,7 @@ function formatCell(value, kind) {
 function columnIndex(header) {
   const index = new Map();
   header.forEach((h, i) => {
-    const key = String(h ?? "").trim().toLowerCase();
+    const key = headerKey(h);
     if (key && !index.has(key)) index.set(key, i);
   });
   return index;
@@ -115,7 +128,7 @@ export function wineToRow(wine, header = HEADERS[TABS.wines]) {
   if (!wine.id) throw new Error("A wine needs an id before it is written");
   const byHeader = new Map(WINE_COLUMNS.map((c) => [c.header, c]));
   return header.map((h) => {
-    const col = byHeader.get(String(h ?? "").trim().toLowerCase());
+    const col = byHeader.get(headerKey(h));
     return col ? formatCell(wine[col.key], col.kind) : "";
   });
 }
@@ -152,12 +165,20 @@ export function columnLetter(index) {
   return letters;
 }
 
+// Where a wine field is in the sheet: { col, index }, or null if the field or its column is unknown.
+function wineColumn(header, key) {
+  const col = WINE_COLUMNS.find((c) => c.key === key);
+  const index = col ? header.findIndex((h) => headerKey(h) === col.header) : -1;
+  return index === -1 ? null : { col, index };
+}
+
+// A wine field's Dutch column header, as the person sees it in the sheet.
+export const wineHeader = (key) => WINE_COLUMNS.find((c) => c.key === key)?.header ?? key;
+
 // The A1 range of one wine field's cell, or null if the field or its column is unknown.
 export function cellRange(header, key, row) {
-  const col = WINE_COLUMNS.find((c) => c.key === key);
-  if (!col) return null;
-  const i = header.findIndex((h) => String(h ?? "").trim().toLowerCase() === col.header);
-  return i === -1 ? null : `'${TABS.wines}'!${columnLetter(i)}${row}`;
+  const at = wineColumn(header, key);
+  return at ? `'${TABS.wines}'!${columnLetter(at.index)}${row}` : null;
 }
 
 // A cell for Sheets' requests: numbers as numbers, everything else as text (like RAW).
@@ -185,20 +206,18 @@ export function missingTabs(spreadsheet) {
   return Object.values(TABS).filter((t) => !present.has(t));
 }
 
-// The Instellingen tab's values to an object: { versie: 1, ... }.
+// The Instellingen tab's values to an object: { versie: 1, ... }. Of two rows with the same key the
+// first counts: it is also the row a new value is written to (settingRowsFromValues).
 export function settingsFromRows(values) {
   const settings = {};
   for (const [key, value] of (values ?? []).slice(1)) {
-    if (!isBlank(key)) settings[String(key).trim()] = value ?? "";
+    const name = isBlank(key) ? "" : String(key).trim();
+    if (name && !(name in settings)) settings[name] = value ?? "";
   }
   return settings;
 }
 
 // ---- Scores, Geopend and Instellingen rows ----
-
-// Scores and Geopend columns: code name to the Dutch header. Read by header, like Wijnen.
-export const SCORE_COLUMNS = { wineId: "wijn", person: "persoon", stars: "sterren", note: "notitie", date: "datum" };
-export const OPENED_COLUMNS = { wineId: "wijn", date: "datum", person: "persoon" };
 
 // A date cell as "YYYY-MM-DD". The app writes text; a date typed into the sheet reads as a serial number.
 export function dateText(value) {
@@ -256,7 +275,7 @@ export function recordToRow(record, columns, header) {
   const order = header?.length ? header : Object.values(columns);
   const byHeader = new Map(Object.entries(columns).map(([key, h]) => [h, key]));
   return order.map((h) => {
-    const key = byHeader.get(String(h ?? "").trim().toLowerCase());
+    const key = byHeader.get(headerKey(h));
     return key ? record[key] ?? "" : "";
   });
 }
@@ -290,9 +309,8 @@ export function deleteRowRequest(sheetId, row) {
 // Sets one field of a wine in Wijnen, in the sheet's own format (Dutch type word, lists with "; ").
 // Null when the sheet has no column for it.
 export function wineCellRequest(sheetId, header, row, key, value) {
-  const col = WINE_COLUMNS.find((c) => c.key === key);
-  const i = col ? header.findIndex((h) => String(h ?? "").trim().toLowerCase() === col.header) : -1;
-  return i === -1 ? null : setCellRequest(sheetId, row, i, formatCell(value, col.kind));
+  const at = wineColumn(header, key);
+  return at ? setCellRequest(sheetId, row, at.index, formatCell(value, at.col.kind)) : null;
 }
 
 // Sets the cells of an existing record (Scores or Geopend) that have a column, by header.
