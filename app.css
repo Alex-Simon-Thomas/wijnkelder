@@ -1,0 +1,38 @@
+/* Style C (light label cards): warm off-white with a wine-red accent. */
+:root {
+  --bg: #f7f2eb;
+  --ink: #2b1a1d;
+  --muted: #7a6a63;
+  --wine: #6e1423;
+  --wine-soft: #f3e3e5;
+  --line: #e8dfd3;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+
+body {
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.wrap { max-width: 32rem; margin: 0 auto; padding: 1rem; }
+
+.head { display: flex; align-items: center; gap: 10px; margin: 0.5rem 0 1rem; }
+.head h1 { font-size: 1.4rem; font-weight: 600; margin: 0; }
+
+.logo {
+  width: 34px; height: 34px; border-radius: 9px; background: var(--wine);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.logo svg { fill: var(--bg); }
+
+.note {
+  background: var(--wine-soft); color: var(--wine);
+  border-radius: 10px; padding: 8px 12px; font-size: 0.875rem;
+}
+
+.muted { color: var(--muted); font-size: 0.875rem; }
