@@ -157,17 +157,21 @@ export function cellRange(header, key, row) {
   return i === -1 ? null : `'${TABS.wines}'!${columnLetter(i)}${row}`;
 }
 
+// A cell for Sheets' requests: numbers as numbers, everything else as text (like RAW).
+const cellData = (v) => ({
+  userEnteredValue: typeof v === "number" ? { numberValue: v } : { stringValue: String(v ?? "") },
+});
+
 // The body for Sheets' spreadsheets.create: the four tabs, each with a frozen header row,
 // and the schema version in Instellingen. One call creates the whole kelder.
 export function newCellarRequest() {
-  const cell = (v) => ({ userEnteredValue: typeof v === "number" ? { numberValue: v } : { stringValue: v } });
   const rowsFor = (title) =>
     title === TABS.settings ? [HEADERS[title], ["versie", SCHEMA_VERSION]] : [HEADERS[title]];
   return {
     properties: { title: CELLAR_TITLE, locale: "nl_NL" },
     sheets: Object.values(TABS).map((title) => ({
       properties: { title, gridProperties: { frozenRowCount: 1 } },
-      data: [{ startRow: 0, startColumn: 0, rowData: rowsFor(title).map((r) => ({ values: r.map(cell) })) }],
+      data: [{ startRow: 0, startColumn: 0, rowData: rowsFor(title).map((r) => ({ values: r.map(cellData) })) }],
     })),
   };
 }
@@ -258,9 +262,6 @@ export function recordToRow(record, columns, header) {
 // A write that touches two tabs (a bottle opened: voorraad and Geopend) goes in one batchUpdate,
 // which Google applies all or nothing.
 
-const cellData = (v) => ({
-  userEnteredValue: typeof v === "number" ? { numberValue: v } : { stringValue: String(v ?? "") },
-});
 
 // Sets one cell. `row` is 1-based, `col` 0-based. Strings stay text, like RAW.
 export function setCellRequest(sheetId, row, col, value) {

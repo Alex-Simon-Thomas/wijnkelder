@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { HEADERS, TABS, wineToRow } from "../sheets.js";
 import {
   cellarFromValues, firstName, peopleFromSettings, nameKey, scoresFor, ownScore, saveScoreRequests,
-  openBottlePlan, undoOpenPlan, addBottlePlan, openedFor, finishedWines,
+  openBottlePlan, undoOpenPlan, addBottlePlan, openedFor, finishedWines, adoptIds,
 } from "../tasting.js";
 
 const IDS = { [TABS.wines]: 11, [TABS.scores]: 22, [TABS.opened]: 33, [TABS.settings]: 44 };
@@ -193,4 +193,24 @@ test("Gedronken lists wines at voorraad 0, the most recently opened first", () =
 test("a date typed into the sheet by hand (a serial number) reads as a date", () => {
   const fresh = sheet({ wines: [wine("a", 0)], opened: [["a", 46361, ALEX]] });
   assert.equal(fresh.opened[0].date, "2026-12-05");
+});
+
+// ---- Rows without an id ----
+
+test("a row typed without an id keeps the id this phone knows it by, and the write puts it in the sheet", () => {
+  const noId = wine("x", 2);
+  const values = [HEADERS[TABS.wines], wineToRow(noId).map((v, i) => (i === 0 ? "" : v))];
+  const phone = cellarFromValues({ [TABS.wines]: values }, IDS);
+  const fresh = adoptIds(cellarFromValues({ [TABS.wines]: values, [TABS.opened]: [HEADERS[TABS.opened]] }, IDS), phone.wines);
+  const id = phone.wines[0].id;
+  assert.equal(fresh.wines[0].id, id);
+  const plan = openBottlePlan(fresh, { wineId: id, me: ALEX, date: "2026-12-05" });
+  assert.deepEqual(plan.requests.slice(0, 2).map(cellOf).map((c) => [c.col, c.value]), [[STOCK_COL, 1], [0, id]]);
+});
+
+test("a bottle is never logged when the sheet has no voorraad column", () => {
+  const header = HEADERS[TABS.wines].filter((h) => h !== "voorraad");
+  const fresh = cellarFromValues({ [TABS.wines]: [header, wineToRow(wine("a", 2), header)] }, IDS);
+  fresh.wines[0].stock = 2; // as if the phone still showed bottles
+  assert.throws(() => openBottlePlan(fresh, { wineId: "a", me: ALEX, date: "2026-12-05" }), /voorraad/);
 });

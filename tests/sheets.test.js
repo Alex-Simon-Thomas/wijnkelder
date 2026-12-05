@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   HEADERS, TABS, WINE_COLUMNS, SCHEMA_VERSION, CELLAR_TITLE,
   wineFromRow, wineToRow, rowsToWines, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, newWineId,
+  scoresFromRows, openedFromRows, recordToRow, wineCellRequest, setCellRequest, OPENED_COLUMNS,
 } from "../sheets.js";
 
 const header = HEADERS[TABS.wines];
@@ -135,4 +136,25 @@ test("missingTabs names the tabs a spreadsheet lacks", () => {
   assert.deepEqual(missingTabs(all), []);
   assert.deepEqual(missingTabs({ sheets: [{ properties: { title: "Wijnen" } }] }), ["Scores", "Geopend", "Instellingen"]);
   assert.deepEqual(missingTabs({}), Object.values(TABS));
+});
+
+test("Scores and Geopend rows are read by header, emails in lower case", () => {
+  const scores = scoresFromRows([["persoon", "wijn", "sterren", "notitie", "datum"], ["Alex@X.nl", "w-1", "4", "", "2026-12-05"], []]);
+  assert.deepEqual(scores, [{ row: 2, wineId: "w-1", person: "alex@x.nl", stars: 4, note: null, date: "2026-12-05" }]);
+  assert.deepEqual(openedFromRows([HEADERS[TABS.opened], ["w-1", 46361, "a@x.nl"]]),
+    [{ row: 2, wineId: "w-1", date: "2026-12-05", person: "a@x.nl" }]);
+});
+
+test("a record becomes a row in the tab's own column order", () => {
+  const record = { wineId: "w-1", date: "2026-12-05", person: "a@x.nl" };
+  assert.deepEqual(recordToRow(record, OPENED_COLUMNS, ["persoon", "eigen", "wijn", "datum"]), ["a@x.nl", "", "w-1", "2026-12-05"]);
+  assert.deepEqual(recordToRow(record, OPENED_COLUMNS, []), ["w-1", "2026-12-05", "a@x.nl"]);
+});
+
+test("wineCellRequest writes a field in the sheet's format, or nothing without a column", () => {
+  const req = wineCellRequest(7, header, 4, "wineType", "rose");
+  assert.deepEqual(req.updateCells.range, { sheetId: 7, startRowIndex: 3, endRowIndex: 4, startColumnIndex: header.indexOf("type"), endColumnIndex: header.indexOf("type") + 1 });
+  assert.equal(req.updateCells.rows[0].values[0].userEnteredValue.stringValue, "rosé");
+  assert.equal(wineCellRequest(7, ["id", "naam"], 4, "stock", 1), null);
+  assert.equal(setCellRequest(7, 2, 0, 3).updateCells.rows[0].values[0].userEnteredValue.numberValue, 3);
 });

@@ -13,6 +13,7 @@ import {
 import { wineFromForm, wineToForm, changedFields } from "./wine-form.js";
 import {
   firstName, scoresFor, ownScore, saveScoreRequests, openBottlePlan, undoOpenPlan, addBottlePlan, openedFor, finishedWines,
+  adoptIds, idRequests,
 } from "./tasting.js";
 
 // Registers the service worker so the app opens with no signal.
@@ -32,7 +33,7 @@ let notice = ""; // a short line above the list after a save
 let current = { name: "cellar" }; // the screen a write returns to: cellar, wine (with id and from), finished
 let editing = null; // { id, before } while Bewerken is open
 let scoreDraft = null; // { wineId, stars, note } while you set your score
-let undo = null; // { opened, title, timer } for a few seconds after Fles open
+let undo = null; // { opened, title, timer } for a few seconds after Fles open (timer set once it shows)
 
 const UNDO_MS = 8000;
 
@@ -148,9 +149,19 @@ function windowText(wine) {
   }
 }
 
+// A wine's scores, yours first.
+const wineScores = (wine) => scoresFor(cellar.scores, wine.id, { me: me(), people: cellar.people });
+
+// The line above a screen after a save; shown once.
+function noticeHtml() {
+  const html = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
+  notice = "";
+  return html;
+}
+
 // Scores in short, for a card: "Alex ★4 · Sanne ★5".
 function scoresShort(wine) {
-  return scoresFor(cellar.scores, wine.id, { me: me(), people: cellar.people })
+  return wineScores(wine)
     .map((s) => `${firstName(s.person, cellar.people)} ★${s.stars}`).join(" · ");
 }
 
@@ -166,8 +177,7 @@ function wineCard(wine, { from = "cellar", foot, extra = "" } = {}) {
 }
 
 function listHtml() {
-  const top = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
-  notice = "";
+  const top = noticeHtml();
   if (!cellar.wines.some(inStock)) {
     const finished = cellar.wines.length > 0;
     return `${top}<section class="card empty">${bottleIcon("red", 30, 80)}
@@ -288,8 +298,7 @@ const fieldRow = (label, value) =>
 const textBlock = (t) => (t ? `<p>${esc(t)}</p>` : `<p class="muted">—</p>`);
 
 function scoresHtml(wine) {
-  const all = scoresFor(cellar.scores, wine.id, { me: me(), people: cellar.people });
-  const others = all.filter((s) => s.person !== me().toLowerCase());
+  const others = wineScores(wine).filter((s) => s.person !== me().toLowerCase());
   const mine = ownScore(cellar.scores, wine.id, me());
   const draftHere = scoreDraft?.wineId === wine.id ? scoreDraft : null;
   const stars = draftHere?.stars ?? mine?.stars ?? 0;
@@ -318,10 +327,9 @@ function showWine(id, from = "cellar") {
   editing = null;
   const opened = openedFor(cellar.opened, wine.id);
   const where = [wine.wineType ? typeLabel(wine.wineType) : null, wine.region, wine.country].filter(Boolean).join(" · ");
-  const top = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
-  notice = "";
+  const top = noticeHtml();
   const title = [wine.name ?? wine.producer ?? "Naamloze wijn", wine.vintage].filter((p) => p != null).join(" ");
-  const window = windowText(wine);
+  const windowLine = windowText(wine);
   const pairings = wine.pairings.length
     ? `<ul class="tags">${wine.pairings.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : `<p class="muted">—</p>`;
   const drinkWindow = [wine.drinkFrom, wine.drinkTo].some((y) => y != null) ? `${wine.drinkFrom ?? "…"}–${wine.drinkTo ?? "…"}` : null;
@@ -332,7 +340,7 @@ function showWine(id, from = "cellar") {
       <div class="txt">${wine.producer && wine.name ? `<p class="muted">${esc(wine.producer)}</p>` : ""}
         <h2>${esc(title)}</h2>
         ${where ? `<p class="muted">${esc(where)}</p>` : ""}
-        <p class="stock">${wine.stock > 0 ? bottles(wine.stock) : "Gedronken, geen flessen meer"}${window ? ` · ${esc(window)}` : ""}</p>
+        <p class="stock">${wine.stock > 0 ? bottles(wine.stock) : "Gedronken, geen flessen meer"}${windowLine ? ` · ${esc(windowLine)}` : ""}</p>
       </div></section>
     <div class="actions">
       <button class="btn primary" data-action="open-bottle"${wine.stock > 0 ? "" : " disabled"}>Fles open</button>
@@ -365,16 +373,13 @@ function undoHtml() {
     <button data-action="undo-open">Ongedaan maken</button></div>` : "";
 }
 
-function startUndo(opened, title) {
-  clearTimeout(undo?.timer);
-  undo = {
-    opened,
-    title,
-    timer: setTimeout(() => {
-      undo = null;
-      app.querySelector(".toast")?.remove();
-    }, UNDO_MS),
-  };
+// The undo window starts once the bar is on screen, not while the kelder is still being read.
+function armUndo() {
+  if (!undo) return;
+  undo.timer = setTimeout(() => {
+    undo = null;
+    app.querySelector(".toast")?.remove();
+  }, UNDO_MS);
 }
 
 function endUndo() {
@@ -388,8 +393,7 @@ function showFinished() {
   current = { name: "finished" };
   editing = null;
   const wines = finishedWines(cellar.wines, cellar.opened);
-  const top = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
-  notice = "";
+  const top = noticeHtml();
   const cards = wines.map((wine) => {
     const dates = openedFor(cellar.opened, wine.id).map((o) => dateLabel(o.date));
     const foot = dates.length ? `Geopend: ${dates.slice(0, 3).join(", ")}${dates.length > 3 ? " …" : ""}` : "Geen flessen meer";
@@ -551,7 +555,8 @@ async function write(busyText, retry, task, tabs = [TABS.wines]) {
   try {
     const token = await tokenFromTap();
     showBusy(busyText);
-    await task(token, await readTabs(token, session.cellarId(), tabs, cellar.sheetIds));
+    const fresh = await readTabs(token, session.cellarId(), tabs, cellar.sheetIds);
+    await task(token, adoptIds(fresh, cellar.wines));
   } catch (err) {
     if (err.code === "expired") session.tokenExpired();
     showError(err, retry);
@@ -608,7 +613,7 @@ function saveEdit(values) {
     const requests = changedFields(before, wine)
       .map((key) => wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, now.row, key, wine[key]))
       .filter(Boolean);
-    await applyRequests(token, session.cellarId(), requests);
+    await applyRequests(token, session.cellarId(), requests.length ? [...requests, ...idRequests(fresh, now)] : []);
     editing = null;
     draft = null;
     await saved(token, requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd.");
@@ -638,21 +643,23 @@ function openBottle() {
   return write("De fles wordt geopend…", openBottle, async (token, fresh) => {
     const plan = openBottlePlan(fresh, { wineId: id, me: me(), date: today() });
     if (!plan) {
-      const wine = fresh.wines.find((w) => w.id === id);
-      return wine ? saved(token, "Er zijn geen flessen meer van deze wijn.") : wineGone(token);
+      return fresh.wines.some((w) => w.id === id) ? saved(token, "Er zijn geen flessen meer van deze wijn.") : wineGone(token);
     }
     await applyRequests(token, session.cellarId(), plan.requests);
-    const wine = fresh.wines.find((w) => w.id === id);
-    startUndo(plan.opened, wineTitle(wine));
-    await saved(token, plan.stock > 0 ? `Nog ${bottles(plan.stock)} over.` : "Dat was de laatste fles. De wijn staat nu bij Gedronken.");
+    undo = { opened: plan.opened, title: wineTitle(plan.wine) };
+    try {
+      await saved(token, plan.stock > 0 ? `Nog ${bottles(plan.stock)} over.` : "Dat was de laatste fles. De wijn staat nu bij Gedronken.");
+    } finally {
+      armUndo();
+    }
   }, [TABS.wines, TABS.opened]);
 }
 
-function undoOpen() {
-  if (!undo) return;
-  const { opened } = undo;
+// Undo takes what was opened as an argument, so the retry after a failed write still knows it.
+function undoOpen(opened = undo?.opened) {
+  if (!opened) return;
   endUndo();
-  return write("De fles gaat terug in de kelder…", undoOpen, async (token, fresh) => {
+  return write("De fles gaat terug in de kelder…", () => undoOpen(opened), async (token, fresh) => {
     const plan = undoOpenPlan(fresh, opened);
     if (!plan) return wineGone(token);
     await applyRequests(token, session.cellarId(), plan.requests);
@@ -790,7 +797,7 @@ const actions = {
   edit: startEdit,
   star: pickStar,
   "open-bottle": openBottle,
-  "undo-open": undoOpen,
+  "undo-open": () => undoOpen(),
   "add-one": addOne,
   chip: (button) => {
     view.chip = button.dataset.chip;

@@ -1,4 +1,4 @@
-// Scores, Fles open and Gedronken: who rated what, which bottles were opened, and the plans for
+// Scores, Fles open and Gedronken: who gave which score, which bottles were opened, and the plans for
 // the writes that change them. Pure functions only, so Node's test runner can check them.
 import {
   TABS, SCORE_COLUMNS, OPENED_COLUMNS, recordToRow, recordCellRequests,
@@ -77,6 +77,8 @@ export function saveScoreRequests(fresh, { wineId, me, myName, stars, note, date
   const requests = mine
     ? recordCellRequests(sheetId, fresh.scoreHeader, mine.row, { stars, note: record.note, date }, SCORE_COLUMNS)
     : appendRequests(sheetId, fresh.scoreHeader, recordToRow(record, SCORE_COLUMNS, fresh.scoreHeader), SCORE_COLUMNS);
+  const wine = fresh.wines.find((w) => w.id === wineId);
+  if (wine) requests.push(...idRequests(fresh, wine));
   if (myName && !fresh.people.has(me.toLowerCase())) {
     requests.push(appendRowRequest(fresh.sheetIds[TABS.settings], [nameKey(me), myName]));
   }
@@ -90,6 +92,33 @@ function appendRequests(sheetId, header, values, columns) {
     : [appendRowRequest(sheetId, Object.values(columns)), appendRowRequest(sheetId, values)];
 }
 
+// Rows typed into the sheet without an id get a new random id on every read. Before a plan, give
+// such a row in the fresh read the id this phone already knows it by (same row, same wine), so the
+// write finds it; the plan then writes that id into the sheet.
+export function adoptIds(fresh, known) {
+  for (const wine of fresh.wines) {
+    if (!wine.idIsNew) continue;
+    const same = known.find((k) => k.idIsNew && k.row === wine.row && wineTitle(k) === wineTitle(wine));
+    if (same) wine.id = same.id;
+  }
+  return fresh;
+}
+
+// The voorraad cell of a wine, plus its id cell when the id isn't in the sheet yet.
+// Throws when the sheet has no voorraad column, so a bottle is never logged without being taken.
+function stockRequests(fresh, wine, stock) {
+  const sheetId = fresh.sheetIds[TABS.wines];
+  const request = wineCellRequest(sheetId, fresh.header, wine.row, "stock", stock);
+  if (!request) throw new Error("The Wijnen tab has no voorraad column");
+  return [request, ...idRequests(fresh, wine)];
+}
+
+// The id cell of a wine whose id isn't in the sheet yet (none without an id column).
+export function idRequests(fresh, wine) {
+  const request = wine.idIsNew && wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "id", wine.id);
+  return request ? [request] : [];
+}
+
 // ---- Fles open and undo ----
 
 // Fles open, planned on a fresh read: voorraad −1 and a row in Geopend, in one batch.
@@ -101,12 +130,13 @@ export function openBottlePlan(fresh, { wineId, me, date }) {
   const record = { wineId, date, person: me.toLowerCase() };
   return {
     stock,
+    wine,
     opened: record,
     requests: [
-      wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "stock", stock),
+      ...stockRequests(fresh, wine, stock),
       ...appendRequests(fresh.sheetIds[TABS.opened], fresh.openedHeader,
         recordToRow(record, OPENED_COLUMNS, fresh.openedHeader), OPENED_COLUMNS),
-    ].filter(Boolean),
+    ],
   };
 }
 
@@ -122,9 +152,9 @@ export function undoOpenPlan(fresh, opened) {
   return {
     stock,
     requests: [
-      wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "stock", stock),
+      ...stockRequests(fresh, wine, stock),
       ...(row ? [deleteRowRequest(fresh.sheetIds[TABS.opened], row)] : []),
-    ].filter(Boolean),
+    ],
   };
 }
 
@@ -133,9 +163,7 @@ export function addBottlePlan(fresh, wineId) {
   const wine = fresh.wines.find((w) => w.id === wineId);
   if (!wine) return null;
   const stock = Math.max(wine.stock, 0) + 1;
-  const requests = [wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "stock", stock)];
-  if (wine.idIsNew) requests.push(wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "id", wine.id));
-  return { stock, wine, requests: requests.filter(Boolean) };
+  return { stock, wine, requests: stockRequests(fresh, wine, stock) };
 }
 
 // ---- Gedronken ----
