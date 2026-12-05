@@ -1,5 +1,6 @@
 // The kelder sheet's layout, and the conversion between its rows and wines.
 // Pure functions only: no Google calls, so Node's test runner can check them.
+import { splitList, isNonVintage, SHEET_LIST_SEPARATOR, SHEET_LIST_SPLIT } from "./values.js";
 
 export const CELLAR_TITLE = "Wijnkelder";
 export const SCHEMA_VERSION = 1;
@@ -54,8 +55,6 @@ export const WINE_TYPES = {
   dessert: "dessert",
 };
 
-const LIST_SEPARATOR = "; ";
-
 export function newWineId() {
   return crypto.randomUUID();
 }
@@ -75,7 +74,7 @@ function numberFromText(text) {
 
 function parseCell(value, kind) {
   if (kind === "list") {
-    return isBlank(value) ? [] : String(value).split(";").map((s) => s.trim()).filter(Boolean);
+    return isBlank(value) ? [] : splitList(value, SHEET_LIST_SPLIT);
   }
   if (isBlank(value)) return null;
   if (kind === "int" || kind === "number") {
@@ -84,7 +83,7 @@ function parseCell(value, kind) {
     return kind === "int" ? Math.trunc(n) : n;
   }
   if (kind === "vintage") {
-    if (/^\s*nv\s*$/i.test(String(value))) return "NV";
+    if (isNonVintage(value)) return "NV";
     return parseCell(value, "int");
   }
   if (kind === "wineType") {
@@ -96,7 +95,7 @@ function parseCell(value, kind) {
 }
 
 function formatCell(value, kind) {
-  if (kind === "list") return (value ?? []).join(LIST_SEPARATOR);
+  if (kind === "list") return (value ?? []).join(SHEET_LIST_SEPARATOR);
   if (value === null || value === undefined) return "";
   if (kind === "wineType") return WINE_TYPES[value] ?? "";
   return value;
@@ -158,15 +157,6 @@ export function rowsToWines(values) {
   return wines;
 }
 
-// A column's letter in A1 notation: 0 is A, 25 is Z, 26 is AA.
-export function columnLetter(index) {
-  let letters = "";
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
-    letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
-  }
-  return letters;
-}
-
 // Where a wine field is in the sheet: { col, index }, or null if the field or its column is unknown.
 function wineColumn(header, key) {
   const col = WINE_COLUMNS.find((c) => c.key === key);
@@ -177,11 +167,8 @@ function wineColumn(header, key) {
 // A wine field's Dutch column header, as the person sees it in the sheet.
 export const wineHeader = (key) => WINE_COLUMNS.find((c) => c.key === key)?.header ?? key;
 
-// The A1 range of one wine field's cell, or null if the field or its column is unknown.
-export function cellRange(header, key, row) {
-  const at = wineColumn(header, key);
-  return at ? `'${TABS.wines}'!${columnLetter(at.index)}${row}` : null;
-}
+// Whether the Wijnen tab has a column for a wine field.
+export const hasWineColumn = (header, key) => wineColumn(header, key) !== null;
 
 // A cell for Sheets' requests: numbers as numbers, everything else as text (like RAW).
 const cellData = (v) => ({
@@ -306,6 +293,14 @@ export function appendRowRequest(sheetId, values) {
 // Removes a row; the rows below move up.
 export function deleteRowRequest(sheetId, row) {
   return { deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: row - 1, endIndex: row } } };
+}
+
+// Adds a wine as a new row in Wijnen, in the order of the sheet's own header. A Wijnen tab emptied by
+// hand gets its header row back first, or the wine would be read as the header.
+export function newWineRequests(sheetId, header, wine) {
+  return header.length
+    ? [appendRowRequest(sheetId, wineToRow(wine, header))]
+    : [appendRowRequest(sheetId, HEADERS[TABS.wines]), appendRowRequest(sheetId, wineToRow(wine))];
 }
 
 // Sets one field of a wine in Wijnen, in the sheet's own format (Dutch type word, lists with "; ").

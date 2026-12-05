@@ -1,6 +1,6 @@
 // Google sign-in (Google Identity Services, token model) and the Sheets and Drive calls.
 // Browser only. Every failure becomes an AppError with a code the screens know.
-import { newCellarRequest, missingTabs, wineToRow, cellRange, HEADERS, TABS } from "./sheets.js";
+import { newCellarRequest, missingTabs, TABS } from "./sheets.js";
 import { cellarFromValues } from "./tasting.js";
 import { isOnline } from "./offline.js";
 import { AppError } from "./errors.js";
@@ -129,34 +129,11 @@ export async function readTabs(token, cellarId, tabs, sheetIds = {}) {
   return cellarFromValues(valuesByTab, sheetIds);
 }
 
-// Applies Sheets requests (see sheets.js) in one spreadsheets.batchUpdate: all or nothing.
+// Applies Sheets requests (see sheets.js) in one spreadsheets.batchUpdate: all or nothing. Every
+// write goes this way, so a name starting with "=" stays text everywhere.
 export async function applyRequests(token, cellarId, requests) {
   if (!requests.length) return;
   await call(`${SHEETS}/${encodeURIComponent(cellarId)}:batchUpdate`, token, { method: "POST", body: { requests } });
-}
-
-// Adds a wine as a new row under the last one. RAW, so a name starting with "=" stays text.
-// A Wijnen tab emptied by hand gets its header row back first, or the wine would be read as the header.
-export async function appendWine(token, cellarId, header, wine) {
-  const id = encodeURIComponent(cellarId);
-  const range = encodeURIComponent(`'${TABS.wines}'!A1`);
-  await call(`${SHEETS}/${id}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
-    method: "POST",
-    body: { values: header.length ? [wineToRow(wine, header)] : [HEADERS[TABS.wines], wineToRow(wine)] },
-  });
-}
-
-// Writes single fields of wines already in the sheet, in one call.
-// `changes` is a list of { row, key, value }; fields without a column in the sheet are skipped.
-export async function updateWineCells(token, cellarId, header, changes) {
-  const data = changes
-    .map(({ row, key, value }) => ({ range: cellRange(header, key, row), values: [[value]] }))
-    .filter((d) => d.range);
-  if (!data.length) return;
-  await call(`${SHEETS}/${encodeURIComponent(cellarId)}/values:batchUpdate`, token, {
-    method: "POST",
-    body: { valueInputOption: "RAW", data },
-  });
 }
 
 // Public by design: the key is restricted to the app's origins (and docs.google.com) and to

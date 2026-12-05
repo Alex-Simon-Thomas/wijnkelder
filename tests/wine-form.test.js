@@ -1,8 +1,11 @@
 // The Toevoegen form: typed text to a wine, with Dutch errors.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wineFromForm, wineToForm, changedFields, FORM_FIELDS } from "../wine-form.js";
-import { WINE_COLUMNS } from "../sheets.js";
+import {
+  wineFromForm, wineToForm, changedFields, FORM_FIELDS, editPlan, withEnriched, enrichedLine,
+} from "../wine-form.js";
+import { WINE_COLUMNS, HEADERS, TABS, wineToRow } from "../sheets.js";
+import { cellarFromValues } from "../tasting.js";
 
 const YEAR = 2026;
 const typed = {
@@ -81,4 +84,55 @@ test("Bewerken fills the form from a wine, and an untouched form changes nothing
 test("Bewerken allows voorraad 0 for a gedronken wine; Toevoegen doesn't", () => {
   assert.equal(wineFromForm({ ...typed, stock: "0" }, { year: YEAR, minStock: 0 }).wine.stock, 0);
   assert.ok(wineFromForm({ ...typed, stock: "0" }, { year: YEAR }).errors.stock);
+});
+
+// ---- Bewerken ----
+
+const stored = { id: "w", producer: "Domaine", name: "Rood", vintage: 2020, wineType: "red", grapes: [], pairings: [], stock: 3 };
+const latestWith = (header, w = stored) => cellarFromValues({ [TABS.wines]: [header, wineToRow(w, header)] }, { [TABS.wines]: 11 });
+const before = wineFromForm(wineToForm(stored), { year: YEAR, minStock: 0 }).wine;
+const edited = (change) => wineFromForm({ ...wineToForm(stored), ...change }, { year: YEAR, minStock: 0 }).wine;
+const cellsOf = (requests) => requests.map((r) => [r.updateCells.range.startColumnIndex, r.updateCells.rows[0].values[0].userEnteredValue]);
+
+test("Bewerken writes only the changed field, onto the wine's row in the latest read", () => {
+  const header = HEADERS[TABS.wines];
+  const plan = editPlan(latestWith(header), { id: "w", before, wine: edited({ region: "Rioja" }) });
+  assert.deepEqual(cellsOf(plan.requests), [[header.indexOf("regio"), { stringValue: "Rioja" }]]);
+  assert.equal(plan.requests[0].updateCells.range.startRowIndex, 1);
+  assert.equal(plan.message, "Wijzigingen opgeslagen.");
+  assert.equal(plan.wrote, true);
+});
+
+test("Bewerken without a change writes nothing", () => {
+  const plan = editPlan(latestWith(HEADERS[TABS.wines]), { id: "w", before, wine: before });
+  assert.deepEqual(plan, { requests: [], message: "Niets veranderd.", wrote: false });
+});
+
+test("a changed field without a column in the sheet is named, the rest is saved", () => {
+  const header = HEADERS[TABS.wines].filter((h) => h !== "winkel" && h !== "regio");
+  const plan = editPlan(latestWith(header), { id: "w", before, wine: edited({ shop: "AH", region: "Rioja", country: "Spanje" }) });
+  assert.equal(plan.requests.length, 1);
+  assert.equal(plan.message, "Wijzigingen opgeslagen. Niet opgeslagen: regio, winkel (de kolom ontbreekt in je sheet).");
+  const onlyLost = editPlan(latestWith(header), { id: "w", before, wine: edited({ shop: "AH" }) });
+  assert.deepEqual(onlyLost, { requests: [], message: "Niet opgeslagen: winkel (de kolom ontbreekt in je sheet).", wrote: false });
+});
+
+test("Bewerken of a wine that is gone from the sheet has no plan", () => {
+  assert.equal(editPlan(latestWith(HEADERS[TABS.wines]), { id: "elders", before, wine: before }), null);
+});
+
+// ---- Aanvullen ----
+
+test("Aanvullen fills the form, keeps what was typed where Gemini has nothing, and clears its own old answer", () => {
+  const typed = { producer: "Riscal", name: "oud antwoord", region: "zelf getypt", grapes: "" };
+  const previous = { name: "oud antwoord", region: "eerder aangevuld", grapes: "garnacha" };
+  const merged = withEnriched(typed, previous, { producer: "Marqués de Riscal", country: "Spanje" });
+  assert.deepEqual(merged, { producer: "Marqués de Riscal", name: "", region: "zelf getypt", grapes: "", country: "Spanje" });
+});
+
+test("the line after Aanvullen names what Gemini could not fill in", () => {
+  const all = ["producer", "name", "vintage", "wineType", "grapes", "country", "region", "description", "tastingNotes", "pairings", "drinkTo"];
+  assert.equal(enrichedLine(all), "Aangevuld door Gemini. Controleer de velden voor je opslaat.");
+  assert.equal(enrichedLine(["name", "wineType"]),
+    "Aangevuld door Gemini. Controleer de velden voor je opslaat. Niet ingevuld: producent, jaargang, druiven, land, regio, beschrijving, proefnotities, gerechten, drinkvenster.");
 });

@@ -1,10 +1,13 @@
 // Scores, Fles open and Gedronken: who gave which score, which bottles were opened, and the plans for
 // the writes that change them. Pure functions only, so Node's test runner can check them.
+// A plan works on `latest`: the tabs it changes, read again just before writing, so two phones
+// don't undo each other's bottles.
 import {
   TABS, SCORE_COLUMNS, OPENED_COLUMNS, recordToRow, recordCellRequests,
   appendRowRequest, deleteRowRequest, wineCellRequest, settingsFromRows, settingRowsFromValues,
-  rowsToWines, scoresFromRows, openedFromRows,
+  rowsToWines, scoresFromRows, openedFromRows, newWineRequests, hasWineColumn,
 } from "./sheets.js";
+import { AppError } from "./errors.js";
 import { normalize, wineTitle } from "./cellar.js";
 
 export const sameEmail = (a, b) => Boolean(a) && Boolean(b) && a.toLowerCase() === b.toLowerCase();
@@ -74,18 +77,18 @@ export function ownScore(scores, wineId, me) {
 
 // The requests that save your score: your own row is overwritten, or a new row added.
 // Nobody else's row is touched. Also adds your first name to Instellingen if it isn't there yet.
-export function saveScoreRequests(fresh, { wineId, me, myName, stars, note, date }) {
+export function saveScoreRequests(latest, { wineId, me, myName, stars, note, date }) {
   if (!(Number.isInteger(stars) && stars >= 1 && stars <= 5)) throw new Error("Stars must be 1 to 5");
   const record = { wineId, person: me.toLowerCase(), stars, note: note?.trim() ?? "", date };
-  const sheetId = fresh.sheetIds[TABS.scores];
-  const mine = ownScore(fresh.scores, wineId, me);
+  const sheetId = latest.sheetIds[TABS.scores];
+  const mine = ownScore(latest.scores, wineId, me);
   const requests = mine
-    ? recordCellRequests(sheetId, fresh.scoreHeader, mine.row, { stars, note: record.note, date }, SCORE_COLUMNS)
-    : appendRequests(sheetId, fresh.scoreHeader, recordToRow(record, SCORE_COLUMNS, fresh.scoreHeader), SCORE_COLUMNS);
-  const wine = fresh.wines.find((w) => w.id === wineId);
-  if (wine) requests.push(...idRequests(fresh, wine));
-  if (myName && !fresh.people.has(me.toLowerCase())) {
-    requests.push(appendRowRequest(fresh.sheetIds[TABS.settings], [nameKey(me), myName]));
+    ? recordCellRequests(sheetId, latest.scoreHeader, mine.row, { stars, note: record.note, date }, SCORE_COLUMNS)
+    : appendRequests(sheetId, latest.scoreHeader, recordToRow(record, SCORE_COLUMNS, latest.scoreHeader), SCORE_COLUMNS);
+  const wine = latest.wines.find((w) => w.id === wineId);
+  if (wine) requests.push(...idRequests(latest, wine));
+  if (myName && !latest.people.has(me.toLowerCase())) {
+    requests.push(appendRowRequest(latest.sheetIds[TABS.settings], [nameKey(me), myName]));
   }
   return requests;
 }
@@ -98,38 +101,38 @@ function appendRequests(sheetId, header, values, columns) {
 }
 
 // Rows typed into the sheet without an id get a new random id on every read. Before a plan, give
-// such a row in the fresh read the id this phone already knows it by (same row, same wine), so the
+// such a row in the latest read the id this phone already knows it by (same row, same wine), so the
 // write finds it; the plan then writes that id into the sheet.
-export function adoptIds(fresh, known) {
-  for (const wine of fresh.wines) {
+export function adoptIds(latest, known) {
+  for (const wine of latest.wines) {
     if (!wine.idIsNew) continue;
     const same = known.find((k) => k.idIsNew && k.row === wine.row && wineTitle(k) === wineTitle(wine));
     if (same) wine.id = same.id;
   }
-  return fresh;
+  return latest;
 }
 
 // The voorraad cell of a wine, plus its id cell when the id isn't in the sheet yet.
 // Throws when the sheet has no voorraad column, so a bottle is never logged without being taken.
-function stockRequests(fresh, wine, stock) {
-  const sheetId = fresh.sheetIds[TABS.wines];
-  const request = wineCellRequest(sheetId, fresh.header, wine.row, "stock", stock);
+function stockRequests(latest, wine, stock) {
+  const sheetId = latest.sheetIds[TABS.wines];
+  const request = wineCellRequest(sheetId, latest.header, wine.row, "stock", stock);
   if (!request) throw new Error("The Wijnen tab has no voorraad column");
-  return [request, ...idRequests(fresh, wine)];
+  return [request, ...idRequests(latest, wine)];
 }
 
 // The id cell of a wine whose id isn't in the sheet yet (none without an id column).
-export function idRequests(fresh, wine) {
-  const request = wine.idIsNew && wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "id", wine.id);
+export function idRequests(latest, wine) {
+  const request = wine.idIsNew && wineCellRequest(latest.sheetIds[TABS.wines], latest.header, wine.row, "id", wine.id);
   return request ? [request] : [];
 }
 
 // ---- Fles open and undo ----
 
-// Fles open, planned on a fresh read: voorraad −1 and a row in Geopend, in one batch.
+// Fles open, planned on the latest read: voorraad −1 and a row in Geopend, in one batch.
 // Null when the wine is gone or has no bottles left (the other phone opened the last one).
-export function openBottlePlan(fresh, { wineId, me, date }) {
-  const wine = fresh.wines.find((w) => w.id === wineId);
+export function openBottlePlan(latest, { wineId, me, date }) {
+  const wine = latest.wines.find((w) => w.id === wineId);
   if (!wine || wine.stock <= 0) return null;
   const stock = wine.stock - 1;
   const record = { wineId, date, person: me.toLowerCase() };
@@ -138,36 +141,65 @@ export function openBottlePlan(fresh, { wineId, me, date }) {
     wine,
     opened: record,
     requests: [
-      ...stockRequests(fresh, wine, stock),
-      ...appendRequests(fresh.sheetIds[TABS.opened], fresh.openedHeader,
-        recordToRow(record, OPENED_COLUMNS, fresh.openedHeader), OPENED_COLUMNS),
+      ...stockRequests(latest, wine, stock),
+      ...appendRequests(latest.sheetIds[TABS.opened], latest.openedHeader,
+        recordToRow(record, OPENED_COLUMNS, latest.openedHeader), OPENED_COLUMNS),
     ],
   };
 }
 
-// Undo, planned on a fresh read: voorraad +1 and the Geopend row removed (the last one that
+// Undo, planned on the latest read: voorraad +1 and the Geopend row removed (the last one that
 // matches, in case the same person opened two bottles of it today). Null when the wine is gone.
 // Without a matching Geopend row the bottle is already back: no requests, so it is never added twice.
-export function undoOpenPlan(fresh, opened) {
-  const wine = fresh.wines.find((w) => w.id === opened.wineId);
+export function undoOpenPlan(latest, opened) {
+  const wine = latest.wines.find((w) => w.id === opened.wineId);
   if (!wine) return null;
-  const row = fresh.opened
+  const row = latest.opened
     .filter((o) => o.wineId === opened.wineId && o.date === opened.date && sameEmail(o.person, opened.person))
     .at(-1)?.row;
   if (!row) return { stock: wine.stock, requests: [] };
   const stock = wine.stock + 1;
   return {
     stock,
-    requests: [...stockRequests(fresh, wine, stock), deleteRowRequest(fresh.sheetIds[TABS.opened], row)],
+    requests: [...stockRequests(latest, wine, stock), deleteRowRequest(latest.sheetIds[TABS.opened], row)],
   };
 }
 
-// +1 fles, planned on a fresh read. Null when the wine is gone.
-export function addBottlePlan(fresh, wineId) {
-  const wine = fresh.wines.find((w) => w.id === wineId);
+// +1 fles, or the bottles of a wine typed on Toevoegen that was already in the kelder, planned on the
+// latest read. Null when the wine is gone.
+export function addBottlePlan(latest, wineId, count = 1) {
+  const wine = latest.wines.find((w) => w.id === wineId);
   if (!wine) return null;
-  const stock = Math.max(wine.stock, 0) + 1;
-  return { stock, wine, requests: stockRequests(fresh, wine, stock) };
+  const stock = Math.max(wine.stock, 0) + count;
+  return { stock, wine, requests: stockRequests(latest, wine, stock) };
+}
+
+// ---- Toevoegen ----
+
+// A new wine as a row in Wijnen, with its id and the date it was added. Throws "no-columns" when the
+// tab has rows but no naam or producent column (a title above the header row, say): the row would be
+// saved empty. An emptied tab is fine: it gets its header row back with the wine.
+export function newWinePlan(latest, wine, { id, date }) {
+  const { header } = latest;
+  if (header.length && !hasWineColumn(header, "name") && !hasWineColumn(header, "producer")) throw new AppError("no-columns");
+  const row = { ...wine, id, added: date };
+  return { wine: row, requests: newWineRequests(latest.sheetIds[TABS.wines], header, row) };
+}
+
+// ---- Ids written back ----
+
+// Rows typed into the sheet by hand got an id on reading (`known`, the kelder on screen). The plan writes
+// those ids into the latest read's rows, but only onto a row that still holds the same wine, so a sheet
+// sorted or trimmed on the other phone never gets an id in another wine's row. `ids` are the wines whose
+// id gets written.
+export function idWriteBackPlan(latest, known) {
+  const unkept = new Set(known.filter((w) => w.idIsNew).map((w) => w.id));
+  adoptIds(latest, known);
+  const writes = latest.wines
+    .filter((w) => w.idIsNew && unkept.has(w.id))
+    .map((w) => ({ id: w.id, requests: idRequests(latest, w) }))
+    .filter((w) => w.requests.length); // none without an id column
+  return { ids: writes.map((w) => w.id), requests: writes.flatMap((w) => w.requests) };
 }
 
 // ---- Gedronken ----

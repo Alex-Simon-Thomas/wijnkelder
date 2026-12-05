@@ -5,6 +5,7 @@ import { WINE_TYPES } from "./sheets.js";
 import { normalize } from "./cellar.js";
 import { isOnline } from "./offline.js";
 import { AppError } from "./errors.js";
+import { splitList, isNonVintage, isYear, isVintageYear } from "./values.js";
 
 // The one place the models are named, in the order they are tried. Both are free, without free search
 // grounding (so none is asked for), and each has its own daily limit. Flash-lite answers fast; the next
@@ -118,7 +119,7 @@ const short = (v, max) => (isText(v) ? v.trim().replace(/\s+/g, " ").slice(0, ma
 
 // A list item may not hold a comma or semicolon: the form splits on them.
 function list(v, max = 8) {
-  const items = Array.isArray(v) ? v : isText(v) ? String(v).split(/[;,]/) : [];
+  const items = Array.isArray(v) ? v : isText(v) ? splitList(v) : [];
   const clean = items
     .map((item) => short(typeof item === "string" ? item.replace(/\s*[;,]\s*/g, " en ") : item, 60))
     .filter(Boolean);
@@ -163,10 +164,10 @@ export function enrichFromAnswer(response, { year }) {
   put("tastingNotes", short(data.tastingNotes, 1000));
   put("wineType", wineType(data.wineType));
 
-  if (isText(data.vintage) && /^\s*nv\s*$/i.test(data.vintage)) put("vintage", "NV");
+  if (isText(data.vintage) && isNonVintage(data.vintage)) put("vintage", "NV");
   else {
     const v = asYear(data.vintage);
-    if (v !== null && v >= 1800 && v <= year + 1) put("vintage", v);
+    if (isVintageYear(v, year)) put("vintage", v);
   }
 
   const grapes = list(data.grapes);
@@ -175,14 +176,13 @@ export function enrichFromAnswer(response, { year }) {
   if (pairings.length) values.pairings = pairings.join(", ");
 
   const drinkingWindow = data.drinkingWindow && typeof data.drinkingWindow === "object" ? data.drinkingWindow : {};
-  const ok = (y) => y !== null && y >= 1800 && y <= 2200;
   const from = asYear(drinkingWindow.from);
   const to = asYear(drinkingWindow.to);
-  if (ok(from) && ok(to) && from > to) {
+  if (isYear(from) && isYear(to) && from > to) {
     // A window that ends before it starts is unusable as a whole.
   } else {
-    if (ok(from)) put("drinkFrom", from);
-    if (ok(to)) put("drinkTo", to);
+    if (isYear(from)) put("drinkFrom", from);
+    if (isYear(to)) put("drinkTo", to);
   }
 
   const filled = Object.keys(values);

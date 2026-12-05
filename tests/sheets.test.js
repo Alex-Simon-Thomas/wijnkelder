@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEADERS, TABS, WINE_COLUMNS, SCHEMA_VERSION, CELLAR_TITLE,
-  wineFromRow, wineToRow, rowsToWines, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, settingRowsFromValues, settingRequest, newWineId,
+  wineFromRow, wineToRow, rowsToWines, hasWineColumn, newWineRequests, newCellarRequest, missingTabs, settingsFromRows, settingRowsFromValues, settingRequest, newWineId,
   scoresFromRows, openedFromRows, recordToRow, wineCellRequest, setCellRequest, OPENED_COLUMNS,
 } from "../sheets.js";
 
@@ -73,16 +73,30 @@ test("NV is a vintage, kept as NV in the sheet", () => {
   assert.equal(wineToRow({ ...riscal, vintage: "NV" })[header.indexOf("jaargang")], "NV");
 });
 
-test("columnLetter counts like the sheet: A to Z, then AA", () => {
-  assert.deepEqual([0, 1, 25, 26, 27, 51, 52, 701, 702].map(columnLetter), ["A", "B", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"]);
+test("hasWineColumn finds a field's column by header, or none", () => {
+  assert.equal(hasWineColumn(header, "id"), true);
+  assert.equal(hasWineColumn(["naam", " Voorraad "], "stock"), true);
+  assert.equal(hasWineColumn(["naam"], "id"), false);
+  assert.equal(hasWineColumn(header, "nonsense"), false);
 });
 
-test("cellRange finds a field's column by header, or none", () => {
-  assert.equal(cellRange(header, "id", 5), "'Wijnen'!A5");
-  assert.equal(cellRange(header, "stock", 2), `'Wijnen'!${columnLetter(header.indexOf("voorraad"))}2`);
-  assert.equal(cellRange(["naam", " Voorraad "], "stock", 3), "'Wijnen'!B3");
-  assert.equal(cellRange(["naam"], "id", 3), null);
-  assert.equal(cellRange(header, "nonsense", 3), null);
+const appendedValues = (request) =>
+  request.appendCells.rows[0].values.map((c) => c.userEnteredValue.numberValue ?? c.userEnteredValue.stringValue);
+
+test("a new wine is one appended row in the sheet's own column order; a name starting with = stays text", () => {
+  const own = ["naam", "id", "voorraad", "eigen kolom"];
+  const requests = newWineRequests(7, own, { ...riscal, name: "=SUM(1)", stock: 2 });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].appendCells.sheetId, 7);
+  assert.deepEqual(appendedValues(requests[0]), ["=SUM(1)", "w-1", 2, ""]);
+  assert.deepEqual(requests[0].appendCells.rows[0].values[0].userEnteredValue, { stringValue: "=SUM(1)" });
+});
+
+test("a new wine in an emptied Wijnen tab puts the header row back first", () => {
+  const requests = newWineRequests(7, [], riscal);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(appendedValues(requests[0]), header);
+  assert.deepEqual(appendedValues(requests[1]), wineToRow(riscal));
 });
 
 test("a wine without an id is never written", () => {
