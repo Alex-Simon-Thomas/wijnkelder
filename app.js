@@ -1,6 +1,7 @@
 // The screens: sign in, choose how to start, the Kelder list, Toevoegen, Settings, and short Dutch errors.
 import {
-  loadGis, signIn, getAccount, createCellar, readCellar, readWines, appendWine, updateWineCells, sheetUrl, AppError,
+  loadGis, loadPicker, signIn, getAccount, createCellar, readCellar, readWines, appendWine, updateWineCells, pickSheet,
+  sheetUrl, AppError,
 } from "./google.js";
 import { createSession } from "./session.js";
 import { newWineId, cellRange, WINE_TYPES } from "./sheets.js";
@@ -52,13 +53,20 @@ function showSignIn() {
     ${LEGAL}`);
 }
 
-function showChoose() {
+// How to start: a new kelder, or the partner's. With `problem` (the remembered kelder can't be
+// opened any more) it says so first, and offers to try that kelder again.
+function showChoose(problem = "") {
   const name = session.account()?.firstName;
+  loadPicker().catch(() => {}); // ready before the tap; the tap retries if this failed
   show(`${header()}
-    <h2 tabindex="-1">${name ? `Hoi ${esc(name)}` : "Welkom"}</h2>
-    <p>Hoe wil je beginnen?</p>
+    ${problem
+      ? `<section class="card error" role="alert"><p tabindex="-1">${esc(problem)}</p>
+        <button class="btn" data-action="retry">Opnieuw proberen</button></section>
+        <p>Of kies een andere kelder:</p>`
+      : `<h2 tabindex="-1">${name ? `Hoi ${esc(name)}` : "Welkom"}</h2>
+        <p>Hoe wil je beginnen?</p>`}
     <button class="choice" data-action="new-cellar"><b>Nieuwe kelder</b><span>Maakt een sheet "Wijnkelder" in je eigen Google Drive.</span></button>
-    <button class="choice" disabled><b>Kelder van partner openen</b><span>Komt binnenkort.</span></button>
+    <button class="choice" data-action="partner-cellar"><b>Kelder van partner openen</b><span>Kies de sheet die je partner met je heeft gedeeld.</span></button>
     <p class="links"><button class="link" data-action="sign-out">Afmelden</button></p>`);
 }
 
@@ -83,7 +91,7 @@ const NAV = [
 ];
 
 // Actions that only change the screen. They never wait on Google, so they are never locked.
-const SCREEN_ACTIONS = new Set(["chip", "settings", "back", ...NAV.map(([key]) => `nav-${key}`)]);
+const SCREEN_ACTIONS = new Set(["chip", "settings", "back", "choose", ...NAV.map(([key]) => `nav-${key}`)]);
 
 function nav(current) {
   return `<nav class="nav" aria-label="Menu">${NAV.map(([key, label]) => `
@@ -253,9 +261,13 @@ function showSettings() {
   show(`<header class="head"><button class="icon-btn back" data-action="back" aria-label="Terug">‹</button><h1 tabindex="-1">Instellingen</h1></header>
     <section class="card rows">
       <div><span class="muted small">Ingelogd als</span><b>${esc(account.name)}</b><span class="muted">${esc(account.email)}</span></div>
-      ${id ? `<div><span class="muted small">Kelder</span><b>${esc(cellar?.title ?? "Wijnkelder")}</b>
-        <a href="${esc(sheetUrl(id))}" target="_blank" rel="noopener">Openen in Google Sheets</a></div>` : ""}
+      ${id ? `<div><span class="muted small">Kelder</span><b>${esc(cellar?.title ?? "Wijnkelder")}</b></div>` : ""}
     </section>
+    ${id ? `<section class="card">
+      <h2>Deel met je partner</h2>
+      <p>Tik in Google Sheets op Delen en voeg het Google-adres van je partner toe als bewerker. Je partner kiest daarna in de app <b>Kelder van partner openen</b>.</p>
+      <a class="btn" href="${esc(sheetUrl(id))}" target="_blank" rel="noopener">Openen in Google Sheets</a>
+    </section>` : ""}
     <button class="btn" data-action="sign-out">Afmelden</button>
     ${LEGAL}`);
 }
@@ -268,16 +280,22 @@ const MESSAGES = {
   "no-drive-access": "Wijnkelder heeft toegang tot Google Drive nodig om je kelder te bewaren. Vink die toegang aan als Google erom vraagt.",
   expired: "Je verbinding met Google is verlopen. Log even opnieuw in.",
   offline: "Geen verbinding. Controleer je internet en probeer het opnieuw.",
-  "not-found": "Je kelder is niet gevonden. Misschien is de sheet verwijderd of staat hij in de prullenbak van Google Drive. Haal hem daar terug, of maak een nieuwe kelder.",
+  "not-found": "Je kelder kan niet worden geopend. Misschien is de sheet verwijderd of staat hij in de prullenbak van Google Drive, of is hij niet meer met je gedeeld. Haal hem terug, vraag je partner hem opnieuw te delen, of kies een andere kelder.",
+  "not-a-cellar": "Deze sheet is geen Wijnkelder: de tabbladen Wijnen, Scores, Geopend en Instellingen ontbreken. Kies de sheet die je partner met je deelde.",
   unknown: "Er ging iets mis bij Google. Probeer het zo opnieuw.",
 };
 
-// Each error offers a way forward: the retry that fits, and for a missing kelder a new one.
-// With a kelder open, a way back to it too (an unsaved wine stays in the form).
+// Each error offers a way forward: the retry that fits. A kelder that can't be opened any more
+// (deleted, or no longer shared) leads to the choice screen. With a kelder open, a way back to
+// it too (an unsaved wine stays in the form).
 function showError(err, retry) {
   const code = err instanceof AppError && MESSAGES[err.code] ? err.code : "unknown";
   if (code === "unknown") console.error(err);
   retryAction = retry;
+  if (code === "not-found" || code === "not-a-cellar") {
+    cellar = null;
+    return showChoose(MESSAGES["not-found"]);
+  }
   const signedIn = Boolean(session.account());
   const retryLabel = ["cancelled", "popup-blocked", "no-drive-access", "expired"].includes(code) ? "Opnieuw inloggen" : "Opnieuw proberen";
   const below = cellar
@@ -287,7 +305,6 @@ function showError(err, retry) {
     <section class="card error" role="alert">
       <p>${esc(MESSAGES[code])}</p>
       <button class="btn primary" data-action="retry">${retryLabel}</button>
-      ${code === "not-found" ? `<button class="btn" data-action="replace-cellar">Nieuwe kelder maken</button>` : ""}
     </section>
     ${below}`);
 }
@@ -412,6 +429,39 @@ async function newCellar() {
   }
 }
 
+// The partner's kelder: pick the shared sheet in Google's file picker, check it's a kelder,
+// then remember it on this phone like a new one.
+async function partnerCellar() {
+  try {
+    const token = await tokenFromTap();
+    let id;
+    try {
+      id = await pickSheet(token);
+    } catch (err) {
+      if (err.code === "cancelled") return; // closed the picker: stay on the choice screen
+      throw err;
+    }
+    showBusy("De kelder wordt geopend…");
+    try {
+      cellar = await readCellar(token, id);
+    } catch (err) {
+      if (err.code !== "not-a-cellar") throw err;
+      retryAction = partnerCellar;
+      return show(`${header()}
+        <section class="card error" role="alert"><p tabindex="-1">${esc(MESSAGES["not-a-cellar"])}</p>
+        <button class="btn primary" data-action="retry">Andere sheet kiezen</button></section>
+        <p class="links"><button class="link" data-action="choose">Terug</button></p>`);
+    }
+    session.rememberCellar(id);
+    await keepIds(token);
+    showKelder();
+  } catch (err) {
+    if (err.code === "expired") session.tokenExpired();
+    cellar = null;
+    showError(err, partnerCellar);
+  }
+}
+
 async function signInAndRoute() {
   try {
     const token = await signInFromTap();
@@ -432,10 +482,8 @@ const actions = {
   "sign-in": signInAndRoute,
   reconnect: signInAndRoute,
   "new-cellar": newCellar,
-  "replace-cellar": () => {
-    session.forgetCellar();
-    return newCellar();
-  },
+  "partner-cellar": partnerCellar,
+  choose: () => showChoose(),
   retry: () => retryAction(),
   settings: showSettings,
   back: () => (cellar ? showKelder() : start()),

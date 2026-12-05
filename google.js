@@ -10,7 +10,7 @@ export const SCOPES = `openid email profile ${DRIVE_FILE}`;
 const GIS_SRC = "https://accounts.google.com/gsi/client";
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
-// Codes: cancelled, popup-blocked, no-drive-access, offline, expired, not-found, unknown.
+// Codes: cancelled, popup-blocked, no-drive-access, offline, expired, not-found, not-a-cellar, unknown.
 export class AppError extends Error {
   constructor(code, detail) {
     super(detail ? `${code}: ${detail}` : code);
@@ -103,7 +103,7 @@ export async function createCellar(token) {
   return sheet.spreadsheetId;
 }
 
-// Reads the kelder: { title, header, wines }. A trashed sheet, or one without the four tabs, is not-found.
+// Reads the kelder: { title, header, wines }. A trashed sheet is not-found; one without the four tabs is not-a-cellar.
 export async function readCellar(token, cellarId) {
   const id = encodeURIComponent(cellarId);
   const [file, meta] = await Promise.all([
@@ -112,7 +112,7 @@ export async function readCellar(token, cellarId) {
   ]);
   if (file.trashed) throw new AppError("not-found", "in trash");
   const missing = missingTabs(meta);
-  if (missing.length) throw new AppError("not-found", `missing tabs: ${missing.join(", ")}`);
+  if (missing.length) throw new AppError("not-a-cellar", `missing tabs: ${missing.join(", ")}`);
   return { title: meta.properties.title, ...(await readWines(token, cellarId)) };
 }
 
@@ -145,6 +145,62 @@ export async function updateWineCells(token, cellarId, header, changes) {
   await call(`${SHEETS}/${encodeURIComponent(cellarId)}/values:batchUpdate`, token, {
     method: "POST",
     body: { valueInputOption: "RAW", data },
+  });
+}
+
+// Public by design: the key is restricted to the app's origins (and docs.google.com) and to
+// the Picker API only. The Picker needs it, the token and the project number (APP_ID).
+const PICKER_KEY = "AIzaSyA-WHa5CzIb8CMpQA8bX6hfq1t_SpwILX8";
+const APP_ID = "285089346931";
+const GAPI_SRC = "https://apis.google.com/js/api.js";
+
+let pickerReady;
+// Call at startup, like loadGis, so the picker opens at once on the tap.
+export function loadPicker() {
+  pickerReady ??= new Promise((resolve, reject) => {
+    const failed = () => {
+      pickerReady = undefined; // try again on the next tap
+      reject(new AppError("offline", "Google Picker did not load"));
+    };
+    const loadPickerModule = () => window.gapi.load("picker", { callback: resolve, onerror: failed });
+    if (window.gapi) return loadPickerModule();
+    const script = document.createElement("script");
+    script.src = GAPI_SRC;
+    script.async = true;
+    script.onload = loadPickerModule;
+    script.onerror = () => {
+      script.remove();
+      failed();
+    };
+    document.head.append(script);
+  });
+  return pickerReady;
+}
+
+// Opens Google's file picker on Google Sheets files, shared ones first, and resolves with the
+// picked sheet's id. Picking grants this app that one sheet under drive.file (ADR 0001).
+export async function pickSheet(token) {
+  await loadPicker();
+  const { picker } = google;
+  const sheets = picker.ViewId.SPREADSHEETS;
+  const view = (ownedByMe, label) =>
+    new picker.DocsView(sheets).setOwnedByMe(ownedByMe).setMode(picker.DocsViewMode.LIST).setLabel(label);
+  return new Promise((resolve, reject) => {
+    new picker.PickerBuilder()
+      .setAppId(APP_ID)
+      .setDeveloperKey(PICKER_KEY)
+      .setOAuthToken(token)
+      .setLocale("nl")
+      .setTitle("Kies de Wijnkelder-sheet")
+      .addView(view(false, "Gedeeld met mij"))
+      .addView(view(true, "Mijn sheets"))
+      .setCallback((data) => {
+        const action = data[picker.Response.ACTION];
+        if (action === picker.Action.PICKED) resolve(data[picker.Response.DOCUMENTS][0][picker.Document.ID]);
+        else if (action === picker.Action.CANCEL) reject(new AppError("cancelled", "picker closed"));
+      })
+      .build()
+      .setVisible(true);
   });
 }
 
