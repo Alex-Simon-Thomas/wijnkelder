@@ -1,5 +1,5 @@
 // The screens: sign in, choose how to start, the Kelder, Settings, and short Dutch errors.
-import { loadGis, signIn, signOut, getAccount, createCellar, readCellar, sheetUrl, AppError } from "./google.js";
+import { loadGis, signIn, getAccount, createCellar, readCellar, sheetUrl, AppError } from "./google.js";
 import { createSession } from "./session.js";
 import { bottleCount } from "./sheets.js";
 
@@ -28,7 +28,7 @@ function header(meta = "", { settings = false } = {}) {
 
 function show(html) {
   app.innerHTML = html;
-  app.querySelector("h2, h1")?.focus?.();
+  app.querySelector("[tabindex='-1']")?.focus();
 }
 
 // ---- Screens ----
@@ -99,6 +99,7 @@ const MESSAGES = {
   cancelled: "Inloggen is afgebroken.",
   "popup-blocked": "Je browser hield het inlogvenster van Google tegen. Sta pop-ups toe voor deze site en probeer het opnieuw.",
   "no-drive-access": "Wijnkelder heeft toegang tot Google Drive nodig om je kelder te bewaren. Vink die toegang aan als Google erom vraagt.",
+  expired: "Je verbinding met Google is verlopen. Log even opnieuw in.",
   offline: "Geen verbinding. Controleer je internet en probeer het opnieuw.",
   "not-found": "Je kelder is niet gevonden. Misschien is de sheet verwijderd of staat hij in de prullenbak van Google Drive. Haal hem daar terug, of maak een nieuwe kelder.",
   unknown: "Er ging iets mis bij Google. Probeer het zo opnieuw.",
@@ -110,7 +111,7 @@ function showError(err, retry) {
   if (code === "unknown") console.error(err);
   retryAction = retry;
   const signedIn = Boolean(session.account());
-  const retryLabel = ["cancelled", "popup-blocked", "no-drive-access"].includes(code) ? "Opnieuw inloggen" : "Opnieuw proberen";
+  const retryLabel = ["cancelled", "popup-blocked", "no-drive-access", "expired"].includes(code) ? "Opnieuw inloggen" : "Opnieuw proberen";
   show(`${header()}
     <section class="card error" role="alert">
       <p>${esc(MESSAGES[code])}</p>
@@ -159,8 +160,7 @@ async function newCellar() {
     await openCellar(token);
   } catch (err) {
     if (err.code === "expired") {
-      session.tokenExpired();
-      return newCellar();
+      session.tokenExpired(); // the retry button is a new tap, so it may open Google's popup
     }
     showError(err, newCellar);
   }
@@ -194,17 +194,18 @@ const actions = {
   settings: showSettings,
   back: () => (cellar ? showKelder() : start()),
   "sign-out": () => {
-    signOut(session.token());
     session.signedOut();
     cellar = null;
     showSignIn();
   },
 };
 
+// Sign-in taps may always start over: if Google never reports a closed popup, they'd stay locked.
+const SIGN_IN = new Set(["sign-in", "reconnect", "retry"]);
 let busy = false;
 app.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-action]");
-  if (!button || busy) return;
+  if (!button || (busy && !SIGN_IN.has(button.dataset.action))) return;
   busy = true; // one tap at a time: no second kelder from a double tap
   button.disabled = true;
   try {

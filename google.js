@@ -72,11 +72,6 @@ export async function signIn({ hint } = {}) {
   });
 }
 
-// Signing out forgets the token here and ends it at Google; the app's access to the sheet stays.
-export function signOut(accessToken) {
-  if (accessToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(accessToken, () => {});
-}
-
 async function call(url, token, { method = "GET", body } = {}) {
   if (!navigator.onLine) throw new AppError("offline");
   let response;
