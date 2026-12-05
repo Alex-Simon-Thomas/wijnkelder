@@ -863,6 +863,7 @@ function forgetDraft() {
   draft = null;
   pending = null;
   enriched = {};
+  enrichNote = null;
   enrichRun += 1;
 }
 
@@ -917,7 +918,7 @@ function saveEdit(values) {
       .map((key) => wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, now.row, key, wine[key]))
       .filter(Boolean);
     await applyRequests(token, session.cellarId(), requests.length ? [...requests, ...idRequests(fresh, now)] : []);
-    endEdit();
+    // Bewerken ends when the wine shows again, so a retry after a failed read still knows what it edits.
     await saved(token, requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd.", { wrote: requests.length > 0 });
   });
 }
