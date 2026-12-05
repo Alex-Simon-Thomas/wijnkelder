@@ -103,11 +103,12 @@ export function show(html, direction = tapDirectionNow) {
   root.dataset.nav = direction;
   const t = document.startViewTransition(draw);
   transition = t;
+  t.ready.catch(() => {}); // a skipped move rejects `ready`; the screen is drawn all the same
   t.finished.finally(() => {
     if (transition !== t) return; // a newer transition owns data-nav now
     transition = null;
     delete root.dataset.nav;
-  });
+  }).catch((err) => console.error(err)); // only when drawing the screen itself failed
   return t;
 }
 
