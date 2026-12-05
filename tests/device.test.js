@@ -82,3 +82,10 @@ test("without a kelder id nothing is hidden or stored", () => {
   assert.equal(createDevice(storage).startCardHidden(undefined), false);
   assert.equal(createDevice(storage).startCardHidden("undefined"), false);
 });
+
+test("Verbergen on the Startkaart still hides it for the session when the storage refuses", () => {
+  const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  const device = createDevice(blocked);
+  device.hideStartCard("kelder-a");
+  assert.equal(device.startCardHidden("kelder-a"), true);
+});

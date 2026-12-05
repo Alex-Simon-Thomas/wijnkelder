@@ -32,6 +32,8 @@ export function createDevice(storage) {
       // not remembered
     }
   };
+  // Kelders hidden in this session, so Verbergen works even when the storage can't remember it.
+  const hiddenNow = new Set();
   return {
     theme() {
       const key = get(THEME_KEY);
@@ -43,9 +45,11 @@ export function createDevice(storage) {
     hintClosed: () => get(HINT_KEY) === "1",
     closeHint: () => set(HINT_KEY, "1"),
     // Verbergen on the Startkaart counts for one kelder: another kelder on this phone still shows it.
-    startCardHidden: (cellarId) => Boolean(cellarId) && get(START_CARD_KEY + cellarId) === "1",
+    startCardHidden: (cellarId) => Boolean(cellarId) && (hiddenNow.has(cellarId) || get(START_CARD_KEY + cellarId) === "1"),
     hideStartCard(cellarId) {
-      if (cellarId) set(START_CARD_KEY + cellarId, "1");
+      if (!cellarId) return;
+      hiddenNow.add(cellarId);
+      set(START_CARD_KEY + cellarId, "1");
     },
   };
 }
