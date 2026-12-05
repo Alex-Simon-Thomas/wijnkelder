@@ -1,12 +1,71 @@
-/* Style C (light label cards): warm off-white with a wine-red accent. */
-:root {
+/* Style C (light label cards): warm off-white with a wine-red accent.
+   Four themes, set as data-theme on <html>: light, warm-dark, charcoal, wine-dark.
+   With no data-theme ("Automatisch") the app follows the phone: light, or warm-dark. */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
   --bg: #f7f2eb;
+  --card: #ffffff;
+  --line: #e8dfd3;
   --ink: #2b1a1d;
   --muted: #7a6a63;
-  --wine: #6e1423;
-  --wine-soft: #f3e3e5;
-  --line: #e8dfd3;
-  color-scheme: light;
+  --accent: #6e1423;
+  --accent-soft: #f3e3e5;
+  --on-accent: #ffffff;
+  /* Bottle pictograms (icons/bottles.svg) take these as their colour. */
+  --bottle-red: #6e1423;
+  --bottle-white: #c9a640;
+  --bottle-rose: #e09a92;
+  --bottle-sparkling: #2f4a32;
+  --bottle-dessert: #a8601c;
+}
+
+/* Dark themes lift the bottle colours, or the red bottle disappears into the background. */
+[data-theme="warm-dark"],
+[data-theme="charcoal"],
+[data-theme="wine-dark"] {
+  color-scheme: dark;
+  --bottle-red: #9c2438;
+  --bottle-white: #d4b450;
+  --bottle-rose: #e8a69e;
+  --bottle-sparkling: #4f7a55;
+  --bottle-dessert: #c07428;
+}
+
+/* Warm donker. Keep in step with the prefers-color-scheme block below. */
+[data-theme="warm-dark"] {
+  --bg: #171113; --card: #221a1c; --line: #33282b;
+  --ink: #f2e9e1; --muted: #a8968f;
+  --accent: #e07a88; --accent-soft: #33191f; --on-accent: #1a0f12;
+}
+
+/* Antraciet en goud. */
+[data-theme="charcoal"] {
+  --bg: #121212; --card: #1e1e1e; --line: #2c2c2c;
+  --ink: #eeeeee; --muted: #9a9a9a;
+  --accent: #d4b45c; --accent-soft: #2a2516; --on-accent: #1a1408;
+}
+
+/* Diep wijnrood. */
+[data-theme="wine-dark"] {
+  --bg: #220a10; --card: #311318; --line: #46212a;
+  --ink: #f6ebe0; --muted: #c4a49c;
+  --accent: #e0c06a; --accent-soft: #3d1820; --on-accent: #2a0d12;
+}
+
+/* Automatisch: warm donker when the phone is dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #171113; --card: #221a1c; --line: #33282b;
+    --ink: #f2e9e1; --muted: #a8968f;
+    --accent: #e07a88; --accent-soft: #33191f; --on-accent: #1a0f12;
+    --bottle-red: #9c2438;
+    --bottle-white: #d4b450;
+    --bottle-rose: #e8a69e;
+    --bottle-sparkling: #4f7a55;
+    --bottle-dessert: #c07428;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -24,14 +83,10 @@ body {
 .head { display: flex; align-items: center; gap: 10px; margin: 0.5rem 0 1rem; }
 .head h1 { font-size: 1.4rem; font-weight: 600; margin: 0; }
 
-.logo {
-  width: 34px; height: 34px; border-radius: 9px; background: var(--wine);
-  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-}
-.logo svg { fill: var(--bg); }
+.logo { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; display: block; }
 
 .note {
-  background: var(--wine-soft); color: var(--wine);
+  background: var(--accent-soft); color: var(--accent);
   border-radius: 10px; padding: 8px 12px; font-size: 0.875rem;
 }
 

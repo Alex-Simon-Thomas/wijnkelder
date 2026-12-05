@@ -10,4 +10,6 @@ self.APP_FILES = [
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
   "icons/apple-touch-icon.png",
+  "icons/logo.svg",
+  "icons/bottles.svg",
 ];

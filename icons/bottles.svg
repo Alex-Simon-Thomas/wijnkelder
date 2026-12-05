@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Wijnkelder bottle pictograms, one per wine type. 24 x 64 box.
+       The glass takes currentColor; set color on the <svg> that uses it.
+       Inline it in the page; hiding it with display:none stops the
+       gradients and clip paths from rendering. -->
+  <defs>
+    <path id="wk-shape-red" d="M9.5 2H14.5V15.2C14.5 18.6 20 19.4 20 24.2V59.6Q20 62 17.6 62H6.4Q4 62 4 59.6V24.2C4 19.4 9.5 18.6 9.5 15.2Z"/>
+    <clipPath id="wk-clip-red"><use href="#wk-shape-red"/></clipPath>
+    <path id="wk-shape-white" d="M9.6 2H14.4V11.5C14.4 18.5 21 20.5 21 30V59.6Q21 62 18.6 62H5.4Q3 62 3 59.6V30C3 20.5 9.6 18.5 9.6 11.5Z"/>
+    <clipPath id="wk-clip-white"><use href="#wk-shape-white"/></clipPath>
+    <path id="wk-shape-rose" d="M10.2 2H13.8V10.8C13.8 14.4 17.4 15.6 17.4 20.2C17.4 24.2 15.4 25.6 15.4 28.4C15.4 31.6 20.6 34.4 20.6 42.4V59.4Q20.6 62 18 62H6Q3.4 62 3.4 59.4V42.4C3.4 34.4 8.6 31.6 8.6 28.4C8.6 25.6 6.6 24.2 6.6 20.2C6.6 15.6 10.2 14.4 10.2 10.8Z"/>
+    <clipPath id="wk-clip-rose"><use href="#wk-shape-rose"/></clipPath>
+    <path id="wk-shape-sparkling" d="M9.2 2H14.8V12.5C14.8 19 21.6 20.8 21.6 30.5V59.4Q21.6 62 19 62H5Q2.4 62 2.4 59.4V30.5C2.4 20.8 9.2 19 9.2 12.5Z"/>
+    <clipPath id="wk-clip-sparkling"><use href="#wk-shape-sparkling"/></clipPath>
+    <path id="wk-shape-dessert" d="M10.4 2H13.6V18.5C13.6 21.4 17 22.2 17 26V60Q17 62 15 62H9Q7 62 7 60V26C7 22.2 10.4 21.4 10.4 18.5Z"/>
+    <clipPath id="wk-clip-dessert"><use href="#wk-shape-dessert"/></clipPath>
+    <linearGradient id="wk-glass" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0"    stop-color="#000" stop-opacity=".42"/>
+      <stop offset=".16"  stop-color="#000" stop-opacity=".06"/>
+      <stop offset=".26"  stop-color="#fff" stop-opacity=".34"/>
+      <stop offset=".33"  stop-color="#fff" stop-opacity=".04"/>
+      <stop offset=".72"  stop-color="#000" stop-opacity=".04"/>
+      <stop offset="1"    stop-color="#000" stop-opacity=".46"/>
+    </linearGradient>
+    <linearGradient id="wk-foil" x1="0" x2="1">
+      <stop offset="0" stop-color="#8f7326"/><stop offset=".3" stop-color="#f0d98a"/><stop offset=".55" stop-color="#c9a94a"/><stop offset="1" stop-color="#7d6420"/>
+    </linearGradient>
+    <linearGradient id="wk-label" x1="0" x2="1">
+      <stop offset="0" stop-color="#e9dfcf"/><stop offset=".3" stop-color="#fffaf2"/><stop offset="1" stop-color="#ddd1bf"/>
+    </linearGradient>
+  </defs>
+  <symbol id="bottle-red" viewBox="0 0 24 64"><use href="#wk-shape-red" fill="currentColor"/><g clip-path="url(#wk-clip-red)"><rect x="0" y="0" width="24" height="12.5" fill="#1d0a0e" opacity=".75"/><rect x="0" y="12" width="24" height=".7" fill="#fff" opacity=".25"/><rect x="0" y="35" width="24" height="15" fill="url(#wk-label)"/><rect x="7" y="40" width="10" height="1.1" rx=".5" fill="#6e1423" opacity=".8"/><rect x="8.5" y="43" width="7" height=".7" rx=".35" fill="#2b1a1d" opacity=".4"/><rect x="4" y="2" width="16" height="60" fill="url(#wk-glass)"/><path d="M6.4 25.5C6.6 22.5 8.5 21.4 9.6 20.6" stroke="#fff" stroke-width=".7" stroke-linecap="round" fill="none" opacity=".55"/></g></symbol>
+  <symbol id="bottle-white" viewBox="0 0 24 64"><use href="#wk-shape-white" fill="currentColor"/><g clip-path="url(#wk-clip-white)"><rect x="0" y="0" width="24" height="10.5" fill="#3a2c0c" opacity=".55"/><rect x="0" y="10" width="24" height=".7" fill="#fff" opacity=".3"/><rect x="0" y="37" width="24" height="14" fill="url(#wk-label)"/><rect x="6.5" y="41.5" width="11" height="1.1" rx=".5" fill="#8a6d16"/><rect x="8.5" y="44.5" width="7" height=".7" rx=".35" fill="#2b1a1d" opacity=".4"/><rect x="3" y="2" width="18" height="60" fill="url(#wk-glass)"/><path d="M5.6 30C6 25.5 8.2 23 9.8 21.4" stroke="#fff" stroke-width=".7" stroke-linecap="round" fill="none" opacity=".6"/></g></symbol>
+  <symbol id="bottle-rose" viewBox="0 0 24 64"><use href="#wk-shape-rose" fill="currentColor"/><g clip-path="url(#wk-clip-rose)"><rect x="0" y="0" width="24" height="9" fill="#fff" opacity=".55"/><rect x="0" y="44" width="24" height="11" fill="url(#wk-label)"/><rect x="7" y="47.6" width="10" height="1.1" rx=".5" fill="#b4574d"/><rect x="3.4" y="2" width="17.2" height="60" fill="url(#wk-glass)" opacity=".8"/><path d="M6 44C6.2 39 7.8 36 9.6 33.4" stroke="#fff" stroke-width=".7" stroke-linecap="round" fill="none" opacity=".7"/></g></symbol>
+  <symbol id="bottle-sparkling" viewBox="0 0 24 64"><use href="#wk-shape-sparkling" fill="currentColor"/><g clip-path="url(#wk-clip-sparkling)"><rect x="2.4" y="0" width="19.2" height="22" fill="url(#wk-foil)"/><path d="M0 21C5 18 9 16.6 12 16.6S19 18 24 21V24H0Z" fill="currentColor"/><rect x="0" y="38" width="24" height="13" fill="url(#wk-label)"/><rect x="6" y="42" width="12" height="1.1" rx=".5" fill="#a88a35"/><rect x="8.5" y="45" width="7" height=".7" rx=".35" fill="#2b1a1d" opacity=".4"/><rect x="2.4" y="17" width="19.2" height="45" fill="url(#wk-glass)"/><rect x="2.4" y="0" width="19.2" height="17" fill="url(#wk-glass)" opacity=".5"/></g></symbol>
+  <symbol id="bottle-dessert" viewBox="0 0 24 64"><use href="#wk-shape-dessert" fill="currentColor"/><g clip-path="url(#wk-clip-dessert)"><rect x="0" y="0" width="24" height="15" fill="#2b1306" opacity=".7"/><rect x="0" y="14.5" width="24" height=".7" fill="#fff" opacity=".25"/><rect x="0" y="38" width="24" height="12" fill="url(#wk-label)"/><rect x="9" y="42" width="6" height="1.1" rx=".5" fill="#8a4a12"/><rect x="7" y="2" width="10" height="60" fill="url(#wk-glass)"/></g></symbol>
+</svg>
