@@ -8,7 +8,7 @@ import { esc } from "./html.js";
 import { PLACE } from "./places.js";
 import { GEMINI_KEY_SETTING } from "./gemini.js";
 import { DIRECTION } from "./motion.js";
-import { SCREEN, historyStep } from "./history.js";
+import { SCREEN, historyStep, applyStep } from "./history.js";
 
 // The Google token stays in this tab's own storage: gone when the app closes, and out of reach of
 // anything else on this site.
@@ -143,10 +143,11 @@ export function skipTransition() {
 let historyStack = [{ name: SCREEN.cellar }];
 let historyDepth = 0;
 let restoring = false; // while a screen from history is shown: it never pushes a new entry
-let goingBack = false; // while the app goes back quietly, until the browser says it arrived
+let goingBack = null; // { timer } while the app goes back quietly, until the browser arrives
 const historyQueue = []; // history changes waiting until it arrived, in order
+const ARRIVE_MS = 1000; // a quiet back that never arrives is given up after this
 
-const entry = () => ({ wijnkelder: { depth: historyDepth, screen: historyStack[historyDepth] } });
+const currentEntry = () => ({ wijnkelder: { depth: historyDepth, screen: historyStack[historyDepth] } });
 
 // History changes run one after another: going back is asynchronous in the browser, and a push
 // before it arrived would land in the wrong place.
@@ -157,9 +158,18 @@ function inHistoryOrder(change) {
 
 function goBackQuietly(steps, then) {
   historyDepth -= steps;
-  goingBack = true;
   historyQueue.unshift(then);
+  // If the browser never arrives (an entry that isn't there any more), carry on from where it is.
+  goingBack = { timer: setTimeout(() => backArrived(history.state?.wijnkelder?.depth), ARRIVE_MS) };
   history.go(-steps);
+}
+
+// The quiet back arrived: run what waited for it.
+function backArrived(depth) {
+  clearTimeout(goingBack?.timer);
+  goingBack = null;
+  if (Number.isInteger(depth)) historyDepth = depth;
+  while (!goingBack && historyQueue.length) historyQueue.shift()();
 }
 
 // Records a shown screen in history: a deeper screen pushes an entry, a tab or a screen after a
@@ -170,16 +180,12 @@ function recordScreen(screen, direction) {
   inHistoryOrder(() => {
     const step = historyStep({ stack: historyStack, depth: historyDepth, screen, forward });
     if (!step) return;
+    historyStack = applyStep({ stack: historyStack, depth: historyDepth }, step).stack;
     const settle = () => {
-      historyStack = historyStack.slice(0, historyDepth + 1);
       if (step.push) {
         historyDepth += 1;
-        historyStack.push(step.push);
-        history.pushState(entry(), "");
-      } else if (step.replace) {
-        historyStack[historyDepth] = step.replace;
-        history.replaceState(entry(), "");
-      }
+        history.pushState(currentEntry(), "");
+      } else if (step.replace) history.replaceState(currentEntry(), "");
     };
     if (step.back > 0) goBackQuietly(step.back, settle);
     else settle();
@@ -192,35 +198,27 @@ export function startHistory() {
   const depth = history.state?.wijnkelder?.depth;
   historyDepth = Number.isInteger(depth) && depth > 0 ? depth : 0;
   historyStack = [{ name: SCREEN.cellar }];
-  const root = () => history.replaceState(entry(), "");
+  const root = () => history.replaceState(currentEntry(), "");
   if (historyDepth > 0) goBackQuietly(historyDepth, root);
   else root();
 }
 
 // The browser went to another history entry (the back gesture, the back button, or the app going
-// back quietly). Returns `{ screen, direction }` for the page to show, or null when there is
-// nothing to show: the app's own quiet back arrived, or back closed an open dialog instead.
+// back quietly). Returns `{ screen, direction }` for the page to show, or null when it was the
+// app's own quiet back arriving (at the depth it went to), with nothing to show.
 export function arriveInHistory(event) {
-  if (goingBack) {
-    goingBack = false;
-    while (!goingBack && historyQueue.length) historyQueue.shift()();
-    return null;
-  }
-  const arrived = event.state?.wijnkelder;
-  const depth = Number.isInteger(arrived?.depth) ? arrived.depth : 0;
-  // A dialog (ticket 04's sheet) closes on back, and the screen under it stays, with its entry.
-  const dialog = document.querySelector("dialog[open]");
-  if (dialog && depth < historyDepth) {
-    dialog.close();
-    history.pushState(entry(), "");
+  const entry = event.state?.wijnkelder;
+  const depth = Number.isInteger(entry?.depth) ? entry.depth : 0;
+  if (goingBack && depth === historyDepth) {
+    backArrived(depth);
     return null;
   }
   // The phone animated the back itself (an iPhone edge swipe): no slide on top of it.
   const direction = event.hasUAVisualTransition ? DIRECTION.none
     : depth < historyDepth ? DIRECTION.back : depth > historyDepth ? DIRECTION.forward : DIRECTION.none;
   historyDepth = depth;
-  historyStack[depth] = arrived?.screen ?? { name: SCREEN.cellar };
-  return { screen: arrived?.screen ?? null, direction };
+  historyStack[depth] = entry?.screen ?? { name: SCREEN.cellar };
+  return { screen: entry?.screen ?? null, direction };
 }
 
 // Shows the screen from history with the direction of the move; it takes the place of its entry.
@@ -234,10 +232,13 @@ export function duringHistoryMove(direction, task) {
 }
 
 // The on-screen back buttons go back through history, so they and the back gesture never drift
-// apart. Without an entry to go back to (or while the app is going back already) `fallback` draws.
+// apart; after a quiet back the app is still making, in turn. Without an entry to go back to (a
+// screen shown before any other), `fallback` draws.
 export function goBack(fallback) {
-  if (historyDepth > 0 && !goingBack) history.back();
-  else fallback();
+  inHistoryOrder(() => {
+    if (historyDepth > 0) history.back();
+    else fallback();
+  });
 }
 
 // The line above a screen after a save; shown once.

@@ -2,7 +2,7 @@
 // history entry shows when the person goes back to it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SCREEN, historyStep, screenFromHistory, sameScreen } from "../history.js";
+import { SCREEN, historyStep, applyStep, screenFromHistory, sameScreen } from "../history.js";
 
 const cellar = { name: SCREEN.cellar };
 const finished = { name: SCREEN.finished };
@@ -15,19 +15,12 @@ const key = (from) => ({ name: SCREEN.key, from });
 
 // Runs screen changes from the Kelder, as the page does, and returns the stack and depth.
 function walk(...changes) {
-  let stack = [cellar];
-  let depth = 0;
+  let at = { stack: [cellar], depth: 0 };
   for (const [screen, forward] of changes) {
-    const step = historyStep({ stack, depth, screen, forward });
-    if (!step) continue;
-    depth -= step.back;
-    stack = stack.slice(0, depth + 1);
-    if (step.push) {
-      depth += 1;
-      stack.push(step.push);
-    } else if (step.replace) stack[depth] = step.replace;
+    const step = historyStep({ ...at, screen, forward });
+    if (step) at = applyStep(at, step);
   }
-  return { stack, depth };
+  return at;
 }
 
 test("a wine, Instellingen, Overzicht and the key screen each push one entry", () => {

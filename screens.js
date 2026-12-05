@@ -7,13 +7,13 @@ import { MESSAGES, PICK_MESSAGES, retryLabel } from "./errors.js";
 import { esc, header, backHeader, nav, problemCard, LEGAL } from "./html.js";
 import { state, app, session, device, show, showScreen, whenDrawn, takeNotice, geminiKey } from "./state.js";
 import { SCREEN } from "./history.js";
-
-// Sign-in and the choice of kelder are outside the kelder: history starts over there.
-const START = { name: SCREEN.start };
 import { showCellar } from "./cellar-screens.js";
 import { showAdd } from "./add-screen.js";
 import { KEY_FROM } from "./places.js";
 import { DIRECTION } from "./motion.js";
+
+// Sign-in and the choice of kelder are outside the kelder: history starts over there.
+const START = { name: SCREEN.start };
 
 export function showSignIn() {
   showScreen(START, `${header()}

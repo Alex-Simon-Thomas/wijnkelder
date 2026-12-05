@@ -22,6 +22,8 @@ export const SCREEN = {
   start: "start",
 };
 
+import { LIST } from "./places.js";
+
 const TAB = new Set([SCREEN.finished, SCREEN.add, SCREEN.wineAdvice]);
 
 // Two entries are the same screen: the same name, and for a wine or Bewerken the same wine.
@@ -46,6 +48,16 @@ export function historyStep({ stack, depth, screen, forward = false }) {
   return { back: 0, replace: screen };
 }
 
+// The stack and depth after a step from historyStep. The page does the same to the browser's
+// history, so the two stay in step.
+export function applyStep({ stack, depth }, step) {
+  const at = depth - step.back;
+  const kept = stack.slice(0, at + 1);
+  if (step.push) return { stack: [...kept, step.push], depth: at + 1 };
+  if (step.replace) kept[at] = step.replace;
+  return { stack: kept, depth: at };
+}
+
 // The screen to show for a history entry the person went back (or forward) to, or what takes its
 // place when it can't be shown any more: no kelder (signed out) starts over; a wine that is gone
 // shows its list; Bewerken can't be reopened from history, so it shows its wine.
@@ -53,7 +65,7 @@ export function screenFromHistory(screen, { hasCellar, wineExists }) {
   if (!hasCellar) return { name: SCREEN.start };
   if (!screen || !Object.values(SCREEN).includes(screen.name) || screen.name === SCREEN.start) return { name: SCREEN.cellar };
   if (screen.name === SCREEN.wine || screen.name === SCREEN.edit) {
-    if (!wineExists(screen.id)) return { name: screen.from === SCREEN.finished ? SCREEN.finished : SCREEN.cellar };
+    if (!wineExists(screen.id)) return { name: screen.from === LIST.finished ? SCREEN.finished : SCREEN.cellar };
     return { name: SCREEN.wine, id: screen.id, from: screen.from };
   }
   return screen;
