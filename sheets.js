@@ -299,3 +299,9 @@ export function recordCellRequests(sheetId, header, row, record, columns) {
     .filter(([key]) => columns[key] && index.has(columns[key]))
     .map(([key, value]) => setCellRequest(sheetId, row, index.get(columns[key]), value ?? ""));
 }
+
+// The 1-based sheet row of a setting in the Instellingen tab's values, or null if it isn't there.
+export function settingRow(values, key) {
+  const i = (values ?? []).findIndex((row, n) => n > 0 && String(row?.[0] ?? "").trim() === key);
+  return i === -1 ? null : i + 1;
+}

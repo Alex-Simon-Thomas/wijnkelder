@@ -2,9 +2,9 @@
 // Gedronken, Settings, and short Dutch errors.
 import {
   loadGis, loadPicker, signIn, getAccount, createCellar, readCellar, readTabs, appendWine, updateWineCells, applyRequests,
-  pickSheet,
-  sheetUrl, AppError,
+  pickSheet, saveSetting, sheetUrl, AppError,
 } from "./google.js";
+import { enrich, testKey, cleanKey, keyHint, GEMINI_KEY_SETTING, GEMINI_KEY_PAGE, GeminiError } from "./gemini.js";
 import { createSession } from "./session.js";
 import { newWineId, cellRange, wineCellRequest, TABS, WINE_TYPES } from "./sheets.js";
 import {
@@ -39,6 +39,7 @@ let scoreDraft = null; // { wineId, stars, note } while you set your score
 let undo = null; // { opened, title, timer } for a few seconds after Fles open (timer set once it shows)
 
 const UNDO_MS = 8000;
+let enrichNote = null; // { kind: "ok" | "error" | "need-key", code, text } under Aanvullen
 
 const thisYear = () => new Date().getFullYear();
 const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local time
@@ -169,7 +170,8 @@ const NAV = [
 
 // Actions that only change the screen. They never wait on Google, so they are never locked.
 const SCREEN_ACTIONS = new Set([
-  "chip", "settings", "back", "choose", "wine", "wine-back", "edit", "star", ...NAV.map(([key]) => `nav-${key}`),
+  "chip", "settings", "back", "choose", "wine", "wine-back", "edit", "star", "key-setup", "key-skip", "key-cancel",
+  ...NAV.map(([key]) => `nav-${key}`),
 ]);
 
 function nav(current) {
@@ -302,12 +304,34 @@ function typePicker(values, errors) {
     </div>${err ? `<p class="field-error" id="e-wineType">${esc(err)}</p>` : ""}</fieldset>`;
 }
 
+// The line under Aanvullen: what Gemini filled in, or why it couldn't, with a way forward.
+// Shown once, like the notice above the list: the next showAdd no longer has it.
+function takeEnrichNoteHtml() {
+  const note = enrichNote;
+  enrichNote = null;
+  if (!note) return "";
+  if (note.kind === "ok") return `<p class="note" role="status">${esc(note.text)}</p>`;
+  const button = note.kind === "need-key"
+    ? `<button class="btn" type="button" data-action="key-setup" data-from="add">Gemini-sleutel toevoegen</button>`
+    : note.code === "gemini-key" ? `<button class="btn" type="button" data-action="settings">Naar Instellingen</button>` : "";
+  return `<div class="card error" role="alert"><p>${esc(note.text)}</p>${button}</div>`;
+}
+
 function showAdd(values = draft ?? { stock: "1" }, errors = {}) {
   const f = (key, label, opts) => field(key, label, values, errors, opts);
   const count = Object.keys(errors).length;
   const top = editing
     ? `<header class="head"><button class="icon-btn back" data-action="wine-back" aria-label="Terug">‹</button><h1 tabindex="-1">Wijn bewerken</h1></header>`
-    : `${header()}<h2 tabindex="-1">Wijn toevoegen</h2>`;
+    : `${header()}<h2 tabindex="-1">Wijn toevoegen</h2>
+    <form id="enrich-form" class="enrich" novalidate>
+      <label for="f-enrich">Typ de naam van de wijn en laat Gemini de rest aanvullen</label>
+      <div class="enrich-row">
+        <input id="f-enrich" name="enrich" type="text" autocomplete="off" placeholder="Marqués de Riscal Reserva 2019" value="${esc(values.enrich)}">
+        <button class="btn primary" type="submit">Aanvullen</button>
+      </div>
+      <p class="muted small" id="enrich-status" role="status"></p>
+    </form>
+    ${takeEnrichNoteHtml()}`;
   show(`${top}
     ${count ? `<p class="card error" role="alert">Kijk nog even naar ${count === 1 ? "het veld met een melding" : "de velden met een melding"}.</p>` : ""}
     <form id="wine-form" class="form" novalidate>
@@ -333,6 +357,145 @@ function showAdd(values = draft ?? { stock: "1" }, errors = {}) {
 
 function formValues(form) {
   return Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, String(v)]));
+}
+
+// What is typed on Toevoegen now: the wine form and the Aanvullen field. Null when it isn't shown.
+function typedOnAdd() {
+  const form = app.querySelector("#wine-form");
+  if (!form) return null;
+  return { ...formValues(form), enrich: app.querySelector("#f-enrich")?.value ?? "" };
+}
+
+// ---- Aanvullen and the Gemini-sleutel ----
+
+// The household's Gemini-sleutel from the kelder's Instellingen tab, or undefined.
+// It lives in memory with the kelder only; an offline copy of the kelder should leave it out.
+const geminiKey = () => cellar?.settings?.[GEMINI_KEY_SETTING];
+
+// The fields Aanvullen can fill, by their Dutch name in the "Niet ingevuld" line.
+const ENRICH_FIELDS = {
+  producent: ["producer"], naam: ["name"], jaargang: ["vintage"], type: ["wineType"], druiven: ["grapes"],
+  land: ["country"], regio: ["region"], beschrijving: ["description"], proefnotities: ["tastingNotes"],
+  gerechten: ["pairings"], drinkvenster: ["drinkFrom", "drinkTo"],
+};
+
+const GEMINI_MESSAGES = {
+  "gemini-key": "Gemini accepteert de Gemini-sleutel van je kelder niet. Vervang hem in Instellingen.",
+  "gemini-limit": "Daglimiet van Gemini bereikt, probeer het morgen opnieuw",
+  "gemini-busy": "Gemini heeft het even te druk. Probeer het over een minuut opnieuw.",
+  "gemini-unusable": "Gemini gaf geen bruikbaar antwoord. Controleer de naam en probeer het opnieuw, of vul de velden zelf in.",
+  offline: "Geen verbinding. Aanvullen werkt alleen met internet; de velden kun je ook zelf invullen.",
+  "gemini-error": "Er ging iets mis bij Gemini. Probeer het zo opnieuw, of vul de velden zelf in.",
+};
+
+// A Gemini failure's code, with anything unexpected as gemini-error. Logged, as neither holds the key:
+// a GeminiError carries only Google's status and reason.
+function geminiCode(err) {
+  if (err instanceof GeminiError) console.warn("Gemini:", err.message);
+  else console.error(err);
+  return err instanceof GeminiError && GEMINI_MESSAGES[err.code] ? err.code : "gemini-error";
+}
+
+// Gemini fills in the form from the typed name. Its values replace the fields it knows; what it
+// leaves out keeps what was typed. Nothing is saved: the person checks the form first.
+async function enrichWine() {
+  draft = typedOnAdd() ?? draft;
+  const text = draft.enrich.trim();
+  if (!text) {
+    enrichNote = { kind: "error", text: "Typ eerst de naam van de wijn, zoals op het etiket." };
+    return showAdd(draft);
+  }
+  if (!requireConnection("Geen verbinding. Aanvullen werkt alleen met internet; de velden kun je ook zelf invullen.")) return;
+  const key = geminiKey();
+  if (!key && offlineSince) {
+    // The copy kept on the phone leaves the key out: it is known again once the kelder is read.
+    enrichNote = { kind: "error", text: "Je kelder komt nog uit de bewaarde kopie. Tik in de kelder op Vernieuwen en probeer het dan opnieuw." };
+    return showAdd(draft);
+  }
+  if (!key) {
+    enrichNote = { kind: "need-key", text: "Aanvullen werkt met de gratis Gemini-sleutel van je huishouden. Die is nog niet ingesteld." };
+    return showAdd(draft);
+  }
+  app.querySelector("#enrich-status").textContent = "Gemini vult de wijn aan, dat kan even duren…";
+  app.querySelector("#enrich-form + .note, #enrich-form + .card.error")?.remove(); // the previous answer's line
+  try {
+    const { values, filled } = await enrich(key, text, { year: thisYear() });
+    const missing = Object.keys(ENRICH_FIELDS).filter((label) => !ENRICH_FIELDS[label].some((k) => filled.includes(k)));
+    draft = { ...(typedOnAdd() ?? draft), ...values };
+    enrichNote = {
+      kind: "ok",
+      text: `Aangevuld door Gemini. Controleer de velden voor je opslaat.${missing.length ? ` Niet ingevuld: ${missing.join(", ")}.` : ""}`,
+    };
+  } catch (err) {
+    draft = typedOnAdd() ?? draft;
+    const code = geminiCode(err);
+    enrichNote = { kind: "error", code, text: GEMINI_MESSAGES[code] };
+  }
+  if (app.querySelector("#wine-form")) showAdd(draft);
+}
+
+// Where the key screen goes back to: after Nieuwe kelder ("new") the Kelder, else where it came from.
+// `saved` is the line that says the key was saved, on the screen that comes next.
+function keyBack(from, saved = "") {
+  if (from === "add") {
+    if (saved) enrichNote = { kind: "ok", text: `${saved} Tik op Aanvullen.` };
+    return showAdd();
+  }
+  notice = saved;
+  return from === "settings" ? showSettings() : showKelder();
+}
+
+// Three steps to a key in Google AI Studio, a field to paste it, and a test before saving.
+function showKeySetup({ from = "new", error = "" } = {}) {
+  const replacing = Boolean(geminiKey());
+  show(`${header()}
+    <h2 tabindex="-1">${replacing ? "Gemini-sleutel vervangen" : "Gemini instellen"}</h2>
+    <p>Met een gratis Gemini-sleutel vult de app wijnen voor je aan en geeft hij wijnadvies. Iedereen met wie je de kelder deelt, gebruikt dezelfde sleutel.</p>
+    <ol class="steps">
+      <li>Open <a href="${GEMINI_KEY_PAGE}" target="_blank" rel="noopener">Google AI Studio</a> en log in met je Google-account.</li>
+      <li>Tik op <b>Create API key</b> (zo heet de knop bij Google). Vraagt AI Studio om een project, kies er dan een of laat er een maken.</li>
+      <li>Kopieer de sleutel en plak hem hieronder.</li>
+    </ol>
+    <form id="key-form" class="form" data-from="${esc(from)}" novalidate>
+      <div class="field"><label for="f-key">Gemini-sleutel</label>
+        <input id="f-key" name="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"${error ? ` aria-invalid="true" aria-describedby="e-key"` : ""}>
+        ${error ? `<p class="field-error" id="e-key">${esc(error)}</p>` : ""}</div>
+      <button class="btn primary" type="submit">Testen en opslaan</button>
+    </form>
+    <p class="muted small">Gratis zijn ongeveer 20 vragen per dag, voor het hele huishouden samen. De sleutel staat in het tabblad Instellingen van je kelder-sheet.</p>
+    <p class="links">${from === "new"
+      ? `<button class="link" data-action="key-skip">Overslaan, de app werkt ook zonder Gemini</button>`
+      : `<button class="link" data-action="key-cancel" data-from="${esc(from)}">Annuleren</button>`}</p>`);
+  if (error) app.querySelector("#f-key").focus();
+}
+
+// On the key screen a bad key is the pasted one, not the kelder's: other failures read as on Toevoegen.
+const keyTestMessage = (code) => (code === "gemini-key"
+  ? "Gemini accepteert deze sleutel niet. Kopieer de hele sleutel opnieuw, of maak een nieuwe in AI Studio."
+  : GEMINI_MESSAGES[code]);
+
+// Tests the pasted key with one small call, then writes it into the kelder's Instellingen tab.
+async function saveKey(text, from) {
+  if (!requireConnection()) return;
+  const key = cleanKey(text);
+  if (!key) return showKeySetup({ from, error: "Dit lijkt geen Gemini-sleutel. Kopieer de hele sleutel uit AI Studio en plak hem opnieuw." });
+  try {
+    const token = await tokenFromTap(); // first, while the tap still allows Google's popup
+    showBusy("De sleutel wordt getest…");
+    try {
+      await testKey(key);
+    } catch (err) {
+      if (!(err instanceof GeminiError)) throw err;
+      return showKeySetup({ from, error: keyTestMessage(geminiCode(err)) });
+    }
+    showBusy("De sleutel wordt opgeslagen…");
+    await saveSetting(token, session.cellarId(), GEMINI_KEY_SETTING, key);
+    cellar.settings = { ...cellar.settings, [GEMINI_KEY_SETTING]: key };
+    keyBack(from, from === "add" ? "Gemini-sleutel opgeslagen." : "Gemini-sleutel opgeslagen. Aanvullen werkt nu op Toevoegen.");
+  } catch (err) {
+    if (err.code === "expired") session.tokenExpired();
+    showError(err, () => saveKey(text, from));
+  }
 }
 
 // The same producer, name and vintage is already in the kelder: add bottles, or save it apart.
@@ -487,13 +650,26 @@ function showReconnect() {
     </section>`);
 }
 
+// The stored copy of the kelder leaves the key out, so there the key is unknown, not missing.
+function geminiRow() {
+  const key = geminiKey();
+  const unknown = !key && offlineSince;
+  const state = key ? `Ingesteld, eindigt op ${esc(keyHint(key))}` : unknown ? "Te zien als je kelder is vernieuwd" : "Niet ingesteld";
+  return `<div><span class="muted small">Gemini-sleutel</span><b>${state}</b>
+    <button class="link" data-action="key-setup" data-from="settings">${key || unknown ? "Vervangen" : "Toevoegen"}</button></div>`;
+}
+
 function showSettings() {
   const account = session.account();
   const id = session.cellarId();
+  const top = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
+  notice = "";
   show(`<header class="head"><button class="icon-btn back" data-action="back" aria-label="Terug">‹</button><h1 tabindex="-1">Instellingen</h1></header>
+    ${top}
     <section class="card rows">
       <div><span class="muted small">Ingelogd als</span><b>${esc(account.name)}</b><span class="muted">${esc(account.email)}</span></div>
       ${id ? `<div><span class="muted small">Kelder</span><b>${esc(cellar?.title ?? "Wijnkelder")}</b></div>` : ""}
+      ${cellar ? geminiRow() : ""}
     </section>
     ${id ? `<section class="card">
       <h2>Deel met je partner</h2>
@@ -600,7 +776,7 @@ function showStored() {
   return true;
 }
 
-async function openCellar(token = session.token()) {
+async function openCellar(token = session.token(), next = showKelder) {
   // Offline the stored copy opens at once, even after the Google token ran out.
   if (!isOnline() && showStored()) return;
   if (!token) return showReconnect();
@@ -608,7 +784,7 @@ async function openCellar(token = session.token()) {
   try {
     await readAndKeep(token);
     await keepIds(token);
-    showKelder();
+    next();
   } catch (err) {
     // The phone said online, but Google couldn't be reached.
     if (err.code === "offline" && showStored()) return;
@@ -807,7 +983,7 @@ async function newCellar() {
     const token = await tokenFromTap(); // first, while the tap still allows a popup
     showBusy("Je kelder wordt gemaakt in je Google Drive…");
     session.rememberCellar(await createCellar(token));
-    await openCellar(token);
+    await openCellar(token, () => showKeySetup({ from: "new" }));
   } catch (err) {
     if (err.code === "expired") {
       session.tokenExpired(); // the retry button is a new tap, so it may open Google's popup
@@ -906,6 +1082,9 @@ const actions = {
   },
   "nav-wineAdvice": () => showSoon("wineAdvice", "Wat eten we", "Typ een gerecht en krijg wijnadvies uit je eigen kelder."),
   "nav-finished": () => (cellar ? showFinished() : start()),
+  "key-setup": (button) => showKeySetup({ from: button.dataset.from }),
+  "key-skip": () => showKelder(),
+  "key-cancel": (button) => keyBack(button.dataset.from),
   "dup-add": addToExisting,
   "dup-new": addAsSeparate,
   "sign-out": () => {
@@ -952,8 +1131,11 @@ app.addEventListener("click", (event) => {
 app.addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.target;
-  const task = form.id === "score-form" ? () => saveScore(form.elements.note.value) : () => saveWine(formValues(form));
-  run("save", form.querySelector("[type=submit]"), task);
+  const button = form.querySelector("[type=submit]");
+  if (form.id === "enrich-form") return run("enrich", button, enrichWine);
+  if (form.id === "key-form") return run("save-key", button, () => saveKey(form.elements.key.value, form.dataset.from));
+  if (form.id === "score-form") return run("save", button, () => saveScore(form.elements.note.value));
+  run("save", button, () => saveWine(typedOnAdd()));
 });
 
 // Typing in the search field filters the list at once, with no AI.

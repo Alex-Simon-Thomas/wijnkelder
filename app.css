@@ -268,3 +268,17 @@ a.btn { text-align: center; text-decoration: none; }
   flex-shrink: 0; font: inherit; font-weight: 600; padding: 6px 8px; cursor: pointer;
   color: var(--bg); background: none; border: 1px solid currentColor; border-radius: 8px;
 }
+
+/* Aanvullen on Toevoegen, and the Gemini-sleutel steps. */
+.enrich { margin: 0.5rem 0 0.75rem; }
+.enrich label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; }
+.enrich-row { display: flex; gap: 8px; }
+.enrich-row input {
+  flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--card); color: var(--ink);
+}
+.enrich-row .btn { width: auto; margin: 0; padding-inline: 16px; }
+#enrich-status:empty { display: none; }
+.steps { padding-left: 1.3rem; }
+.steps li { margin: 0.4rem 0; }
+.rows .link { align-self: flex-start; margin-top: 4px; }

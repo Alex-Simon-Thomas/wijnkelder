@@ -5,7 +5,7 @@ importScripts("files.js");
 
 // Bump on every release: a changed sw.js is what makes an installed app fetch the new files,
 // and the new cache name lets the old one be cleared once the new version takes over.
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 const CACHE_PREFIX = "wijnkelder-";
 const CACHE = `${CACHE_PREFIX}${VERSION}`;
 

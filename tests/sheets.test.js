@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEADERS, TABS, WINE_COLUMNS, SCHEMA_VERSION, CELLAR_TITLE,
-  wineFromRow, wineToRow, rowsToWines, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, newWineId,
+  wineFromRow, wineToRow, rowsToWines, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, settingRow, newWineId,
   scoresFromRows, openedFromRows, recordToRow, wineCellRequest, setCellRequest, OPENED_COLUMNS,
 } from "../sheets.js";
 
@@ -157,4 +157,13 @@ test("wineCellRequest writes a field in the sheet's format, or nothing without a
   assert.equal(req.updateCells.rows[0].values[0].userEnteredValue.stringValue, "rosé");
   assert.equal(wineCellRequest(7, ["id", "naam"], 4, "stock", 1), null);
   assert.equal(setCellRequest(7, 2, 0, 3).updateCells.rows[0].values[0].userEnteredValue.numberValue, 3);
+});
+
+test("settingRow finds a setting's sheet row below the header, or null", () => {
+  const values = [["sleutel", "waarde"], ["versie", 1], [" gemini-sleutel ", "abc"]];
+  assert.equal(settingRow(values, "versie"), 2);
+  assert.equal(settingRow(values, "gemini-sleutel"), 3);
+  assert.equal(settingRow(values, "sleutel"), null);
+  assert.equal(settingRow([], "versie"), null);
+  assert.equal(settingRow(undefined, "versie"), null);
 });

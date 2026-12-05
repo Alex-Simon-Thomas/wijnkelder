@@ -12,6 +12,7 @@ self.APP_FILES = [
   "wine-form.js",
   "tasting.js",
   "offline.js",
+  "gemini.js",
   "privacy.html",
   "voorwaarden.html",
   "manifest.webmanifest",
