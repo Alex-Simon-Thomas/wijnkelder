@@ -95,7 +95,7 @@ export function showSettings({ focusShare = false } = {}) {
     </section>` : ""}
     <button class="btn" data-action="sign-out">Afmelden</button>
     ${LEGAL}`);
-  if (focusShare) app.querySelector("#share h2")?.focus();
+  if (focusShare) whenDrawn(() => app.querySelector("#share h2")?.focus());
 }
 
 // ---- Gemini-sleutel ----

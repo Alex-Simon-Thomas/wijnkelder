@@ -5,12 +5,14 @@ import { tapDirection, DIRECTION } from "../motion.js";
 import { NAV } from "../html.js";
 import { SCREEN_ACTIONS } from "../taps.js";
 
-test("a wine, Bewerken, Instellingen and the key screen slide in", () => {
-  for (const action of ["wine", "edit", "settings", "key-setup"]) assert.equal(tapDirection(action), DIRECTION.forward, action);
+test("a wine, Bewerken, Instellingen, Overzicht and the key screen slide in, also from the Startkaart", () => {
+  for (const action of ["wine", "edit", "settings", "overview", "key-setup", "start-key", "start-share"]) {
+    assert.equal(tapDirection(action), DIRECTION.forward, action);
+  }
 });
 
-test("their back buttons slide out", () => {
-  for (const action of ["back", "wine-back", "key-cancel"]) assert.equal(tapDirection(action), DIRECTION.back, action);
+test("their back buttons slide out, and so does a bar on Overzicht to the filtered Kelder list", () => {
+  for (const action of ["back", "wine-back", "key-cancel", "overview-bar"]) assert.equal(tapDirection(action), DIRECTION.back, action);
 });
 
 test("Overslaan on the key screen moves on to the kelder, Terug from a wrong sheet goes back", () => {
@@ -30,12 +32,15 @@ test("writes, sign-in and retry change the screen at once, and so does every scr
   }
 });
 
+// Taps that redraw only a part of the screen, or the same screen.
+const PART_OF_SCREEN = ["chip", "star", "hint-close", "overview-by", "filter-clear", "start-hide"];
+
 test("taps that change nothing but a part of the screen don't move it", () => {
-  for (const action of ["chip", "star", "hint-close"]) assert.equal(tapDirection(action), DIRECTION.none, action);
+  for (const action of PART_OF_SCREEN) assert.equal(tapDirection(action), DIRECTION.none, action);
 });
 
 test("every screen-changing tap has a direction on purpose: none of them falls to none unlisted", () => {
-  const partOfScreen = new Set(["chip", "star", "hint-close"]);
+  const partOfScreen = new Set(PART_OF_SCREEN);
   for (const action of SCREEN_ACTIONS) {
     if (partOfScreen.has(action)) continue;
     assert.notEqual(tapDirection(action), DIRECTION.none, action);

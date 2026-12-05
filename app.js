@@ -84,7 +84,7 @@ const actions = {
     showCellar();
     // The button is gone: focus goes on to the first wine (not the search: that opens the keyboard),
     // or to the empty-kelder card, which show() already did.
-    app.querySelector("#list .wine-open")?.focus({ preventScroll: true });
+    whenDrawn(() => app.querySelector("#list .wine-open")?.focus({ preventScroll: true }));
   },
   "key-skip": () => showCellar(),
   "key-cancel": (button) => leaveKeySetup(button.dataset.from),
