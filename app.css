@@ -94,6 +94,27 @@
   }
 }
 
+/* Motion: one set of durations and easings for every animation, the same in all four themes.
+   Material 3 values (md.sys.motion): short3, medium2, long2; standard, emphasized decelerate for what
+   enters, emphasized accelerate for what leaves. The spring (stiffness 700, damping ratio 0.6) is for
+   presses, stars and sheets, with --dur-long; without linear() it is a curve with a slight overshoot. */
+:root {
+  --dur-short: 150ms;
+  --dur-medium: 300ms;
+  --dur-long: 500ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-spring: cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, 0.12 4.2%, 0.373 8.3%, 0.639 12.5%, 0.855 16.7%, 0.998 20.8%, 1.072 25%,
+      1.095 29.2%, 1.086 33.3%, 1.063 37.5%, 1.037 41.7%, 1.016 45.8%, 1.002 50%, 0.994 54.2%, 0.991 58.3%,
+      0.992 62.5%, 0.994 66.7%, 0.996 70.8%, 0.998 75%, 1 79.2%, 1);
+  }
+}
+
 * { box-sizing: border-box; }
 
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
@@ -383,3 +404,29 @@ button.step .txt b { color: var(--accent); }
 .compare tbody th { font-weight: 400; padding-right: 8px; overflow-wrap: anywhere; }
 .compare td { white-space: nowrap; padding-left: 6px; }
 .compare .stars { margin: 0; font-size: 0.8rem; }
+
+/* Screens that move (state.js show(), motion.js): data-nav on <html> says how, for one change.
+   Deeper slides in from the right, back slides out to the right, the nav tabs cross-fade. The
+   bottom navigation and the toast stay where they are while the page moves under them. */
+.nav { view-transition-name: nav; }
+.toast { view-transition-name: toast; }
+
+[data-nav="forward"]::view-transition-old(root) { animation: var(--dur-medium) var(--ease-standard) both slide-to-left; }
+[data-nav="forward"]::view-transition-new(root) { animation: var(--dur-medium) var(--ease-standard) both slide-from-right; }
+[data-nav="back"]::view-transition-old(root) { animation: var(--dur-medium) var(--ease-standard) both slide-to-right; }
+[data-nav="back"]::view-transition-new(root) { animation: var(--dur-medium) var(--ease-standard) both slide-from-left; }
+[data-nav="tab"]::view-transition-old(root) { animation: var(--dur-short) var(--ease-standard) both fade-out; }
+[data-nav="tab"]::view-transition-new(root) { animation: var(--dur-medium) var(--ease-standard) both fade-in; }
+
+@keyframes slide-from-right { from { translate: 30% 0; opacity: 0; } }
+@keyframes slide-to-left { to { translate: -30% 0; opacity: 0; } }
+@keyframes slide-from-left { from { translate: -30% 0; opacity: 0; } }
+@keyframes slide-to-right { to { translate: 30% 0; opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+
+/* Reduce motion: no sliding, every screen change is a short cross-fade. */
+@media (prefers-reduced-motion: reduce) {
+  [data-nav]::view-transition-old(root) { animation: var(--dur-short) var(--ease-standard) both fade-out; }
+  [data-nav]::view-transition-new(root) { animation: var(--dur-short) var(--ease-standard) both fade-in; }
+}

@@ -7,6 +7,7 @@ import { firstName } from "./tasting.js";
 import { esc } from "./html.js";
 import { PLACE } from "./places.js";
 import { GEMINI_KEY_SETTING } from "./gemini.js";
+import { DIRECTION } from "./motion.js";
 
 // The Google token stays in this tab's own storage: gone when the app closes, and out of reach of
 // anything else on this site.
@@ -54,9 +55,70 @@ export function people() {
 }
 export const nameOf = (email) => firstName(email, people());
 
-export function show(html) {
-  app.innerHTML = html;
-  app.querySelector("[tabindex='-1']")?.focus();
+// ---- Showing a screen ----
+
+let tapMove = DIRECTION.none; // the direction of the tap being handled, for the screens it shows
+let transition = null; // the view transition on screen, until it ends
+let drawId = 0; // goes up with every show(): a slower, older draw is for no one
+let afterDraw = null; // what waits for the next draw, while one is pending
+
+// Runs `task` (the part of a tap that runs at once) with the direction its screens move in.
+export function duringTap(direction, task) {
+  tapMove = direction;
+  try {
+    return task();
+  } finally {
+    tapMove = DIRECTION.none;
+  }
+}
+
+// Puts a screen on: `direction` (DIRECTION in motion.js) says how it moves in. By default the
+// tap's direction, so a deeper screen slides in, back slides out, and the nav tabs cross-fade;
+// outside a tap (busy, errors, the screen after a write) it changes at once. Without View
+// Transitions every screen changes at once, as before. A new screen skips any that is still moving.
+// Returns the ViewTransition, or null, for code that waits on its `finished`.
+export function show(html, direction = tapMove) {
+  const id = ++drawId;
+  afterDraw ??= []; // what waited for a screen that was skipped waits for this one
+  const draw = () => {
+    if (id !== drawId) return; // a newer screen was asked for meanwhile
+    app.innerHTML = html;
+    app.querySelector("[tabindex='-1']")?.focus();
+    const waiting = afterDraw;
+    afterDraw = null;
+    waiting.forEach((task) => task());
+  };
+  if (direction === DIRECTION.none || !document.startViewTransition) {
+    skipTransition();
+    draw();
+    return null;
+  }
+  const root = document.documentElement;
+  root.dataset.nav = direction;
+  const t = document.startViewTransition(draw);
+  transition = t;
+  t.finished.finally(() => {
+    if (transition !== t) return; // a newer transition owns data-nav now
+    transition = null;
+    delete root.dataset.nav;
+  });
+  return t;
+}
+
+// Runs `task` once the screen asked for last is drawn: at once when it is, otherwise right after
+// its draw (a view transition draws a frame later). For code that reads or changes the screen
+// after show(). When a newer screen replaces the pending one, the task runs after that one.
+export function whenDrawn(task) {
+  if (afterDraw) afterDraw.push(task);
+  else task();
+}
+
+// Ends a moving screen at once, on its new state. A tap never waits for an animation.
+// True when one was moving.
+export function skipTransition() {
+  if (!transition) return false;
+  transition.skipTransition();
+  return true;
 }
 
 // The line above a screen after a save; shown once.
@@ -75,10 +137,13 @@ export function endUndo() {
 // It replaces the undo bar, as an undo can't be written offline either.
 export function flash(text) {
   endUndo();
-  app.querySelector(".toast")?.remove();
-  app.insertAdjacentHTML("beforeend", `<div class="toast alert" role="alert"><span>${esc(text)}</span></div>`);
-  const bar = app.lastElementChild;
-  setTimeout(() => bar.remove(), 4000);
+  // After a screen that is still being drawn, or that screen would wipe the bar.
+  whenDrawn(() => {
+    app.querySelector(".toast")?.remove();
+    app.insertAdjacentHTML("beforeend", `<div class="toast alert" role="alert"><span>${esc(text)}</span></div>`);
+    const bar = app.lastElementChild;
+    setTimeout(() => bar.remove(), 4000);
+  });
 }
 
 // Writes, and anything that asks Gemini, call this first: offline it says "Geen verbinding" and

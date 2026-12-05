@@ -3,7 +3,7 @@ import { applyRequests } from "./google.js";
 import { enrich, testKey, cleanKey, GEMINI_KEY_SETTING, GeminiError } from "./gemini.js";
 import { TABS, settingRequest } from "./sheets.js";
 import { withEnriched, enrichedLine } from "./wine-form.js";
-import { state, session, thisYear, requireConnection, geminiKey } from "./state.js";
+import { state, session, thisYear, requireConnection, geminiKey, whenDrawn } from "./state.js";
 import { showAdd, showEnrichWaiting, clearEnrichNote, typedOnAdd, isAddShown } from "./add-screen.js";
 import { showBusy, showKeySetup, leaveKeySetup } from "./screens.js";
 import { write } from "./writes.js";
@@ -56,6 +56,7 @@ export async function enrichWine() {
   } catch (err) {
     result = { err };
   }
+  await new Promise((resolve) => whenDrawn(resolve)); // read the screen as it is, not one being drawn
   state.enrich.waiting = false;
   showEnrichWaiting();
   // Screens stay free while Gemini answers. Only Toevoegen takes the answer: never Bewerken, and

@@ -2,7 +2,7 @@
 // the wine is already in the kelder.
 import { wineTitle } from "./cellar.js";
 import { esc, bottles, header, backHeader, nav, field, typePicker } from "./html.js";
-import { state, app, show, thisYear } from "./state.js";
+import { state, app, show, whenDrawn, thisYear } from "./state.js";
 import { KEY_FROM } from "./places.js";
 
 const ENRICH_WAITING = "Gemini vult de wijn aan, dat kan even duren…";
@@ -58,8 +58,10 @@ export function showAdd(values = state.draft ?? { stock: "1" }, errors = {}) {
       ${editing ? `<button class="btn" type="button" data-action="wine-back">Annuleren</button>` : ""}
     </form>
     ${nav(editing ? null : "add")}`);
-  showEnrichWaiting();
-  if (count) app.querySelector("[aria-invalid], .types[aria-describedby] input")?.focus();
+  whenDrawn(() => {
+    showEnrichWaiting();
+    if (count) app.querySelector("[aria-invalid], .types[aria-describedby] input")?.focus();
+  });
 }
 
 // The Aanvullen button and its status line, as they are while Gemini is asked or not.

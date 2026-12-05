@@ -3,7 +3,8 @@
 // opening.js; the changes to it in writes.js; Aanvullen and the Gemini-sleutel in gemini-flow.js.
 import { loadGis } from "./google.js";
 import { applyTheme } from "./device.js";
-import { state, app, session, device, endEdit, endUndo } from "./state.js";
+import { state, app, session, device, endEdit, endUndo, duringTap, skipTransition, whenDrawn } from "./state.js";
+import { tapDirection } from "./motion.js";
 import { showCellar, showFinished, showWine, showList, refreshList, redrawStored } from "./cellar-screens.js";
 import { showAdd, typedOnAdd } from "./add-screen.js";
 import { showChoose, showSettings, showSoon, showKeySetup, leaveKeySetup } from "./screens.js";
@@ -97,8 +98,27 @@ const run = createTapLock({ hasToken: () => Boolean(session.token()) });
 app.addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
   const action = button && actions[button.dataset.action];
-  if (action) run(button.dataset.action, button, () => action(button));
+  if (action) duringTap(tapDirection(button.dataset.action), () => run(button.dataset.action, button, () => action(button)));
 });
+
+// A tap while a screen is still moving ends that move, on the new screen, and still counts. The
+// finger went down on the moving picture (the browser sends that to <html>) and comes up on the new
+// screen, so the browser clicks <html>: the click goes on to what is under the finger now.
+let tapSkipped = false;
+document.addEventListener("pointerdown", () => {
+  tapSkipped = skipTransition();
+}, { capture: true });
+document.addEventListener("click", (event) => {
+  const skipped = tapSkipped;
+  tapSkipped = false;
+  if (!skipped || event.target !== document.documentElement) return;
+  const { clientX: x, clientY: y } = event;
+  whenDrawn(() => { // the skipped move may draw its screen a moment later
+    const control = document.elementFromPoint(x, y)?.closest("button, a, label, input, select, textarea");
+    if (control?.matches("input, select, textarea")) control.focus();
+    else control?.click();
+  });
+}, { capture: true });
 
 app.addEventListener("submit", (event) => {
   event.preventDefault();

@@ -5,7 +5,7 @@ import { keyHint, GEMINI_KEY_PAGE } from "./gemini.js";
 import { THEMES } from "./device.js";
 import { MESSAGES, PICK_MESSAGES, retryLabel } from "./errors.js";
 import { esc, header, backHeader, nav, problemCard, LEGAL } from "./html.js";
-import { state, app, session, device, show, takeNotice, geminiKey } from "./state.js";
+import { state, app, session, device, show, whenDrawn, takeNotice, geminiKey } from "./state.js";
 import { showCellar } from "./cellar-screens.js";
 import { showAdd } from "./add-screen.js";
 import { KEY_FROM } from "./places.js";
@@ -121,7 +121,7 @@ export function showKeySetup({ from = KEY_FROM.newCellar, error = "" } = {}) {
     <p class="links">${from === KEY_FROM.newCellar
       ? `<button class="link" data-action="key-skip">Overslaan, de app werkt ook zonder Gemini</button>`
       : `<button class="link" data-action="key-cancel" data-from="${esc(from)}">Annuleren</button>`}</p>`);
-  if (error) app.querySelector("#f-key").focus();
+  if (error) whenDrawn(() => app.querySelector("#f-key")?.focus());
 }
 
 // Leaves the key screen for where it was opened from: Toevoegen, Instellingen, or (after Nieuwe kelder

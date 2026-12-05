@@ -16,6 +16,7 @@ self.APP_FILES = [
   "writes.js",
   "gemini-flow.js",
   "taps.js",
+  "motion.js",
   "google.js",
   "session.js",
   "sheets.js",
