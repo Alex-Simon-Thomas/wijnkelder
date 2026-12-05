@@ -1,7 +1,7 @@
 // The pieces the screens are built from: escaping, Dutch wording, the error card.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esc, bottles, dateLabel, starText, priceText, drinkingWindowText, problemCard, nav, bottleIcon } from "../html.js";
+import { esc, bottles, dateLabel, starText, priceText, drinkingWindowText, problemCard, nav, bottleIcon, header } from "../html.js";
 
 test("text is escaped before it goes into the page", () => {
   assert.equal(esc(`<b a="1">'&'</b>`), "&#60;b a=&#34;1&#34;&#62;&#39;&#38;&#39;&#60;/b&#62;");
@@ -52,4 +52,11 @@ test("a wine without a known type gets a grey Bordeaux bottle", () => {
   assert.match(bottleIcon("rose"), /var\(--bottle-rose\).*#bottle-rose/);
   assert.match(bottleIcon(null), /var\(--muted\).*#bottle-red/);
   assert.match(bottleIcon("__proto__"), /#bottle-red/);
+});
+
+test("the Kelder header has Overzicht before Instellingen, each named for screen readers", () => {
+  const html = header("3 flessen", { settings: true, overview: true });
+  assert.ok(html.indexOf('aria-label="Overzicht"') < html.indexOf('aria-label="Instellingen"'));
+  assert.ok(html.includes('data-action="overview"'));
+  assert.ok(!header("", { settings: true }).includes("overview"));
 });

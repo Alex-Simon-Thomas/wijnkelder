@@ -31,10 +31,13 @@ const LOGO = `<img class="logo" src="icons/logo.svg" width="34" height="34" alt=
 export const LEGAL = `<p class="links"><a href="privacy.html">Privacy</a> · <a href="voorwaarden.html">Voorwaarden</a></p>`;
 const GEAR = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>`;
 
-// The app's header: the logo and name, a line under it, and the way to Instellingen.
-export function header(meta = "", { settings = false } = {}) {
+const BARS = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 3.5v17"/><g fill="currentColor"><rect x="7" y="5" width="10" height="3.6" rx="1.3"/><rect x="7" y="10.2" width="13" height="3.6" rx="1.3"/><rect x="7" y="15.4" width="6" height="3.6" rx="1.3"/></g></svg>`;
+
+// The app's header: the logo and name, a line under it, and the ways to Overzicht (`overview`,
+// the Kelder list only) and Instellingen, as icon buttons at the right, Overzicht first.
+export function header(meta = "", { settings = false, overview = false } = {}) {
   return `<header class="head">${LOGO}<div class="head-text"><h1>Wijnkelder</h1>${meta ? `<p class="meta">${esc(meta)}</p>` : ""}</div>
-    ${settings ? `<button class="icon-btn" data-action="settings" aria-label="Instellingen">${GEAR}</button>` : ""}</header>`;
+    ${overview ? `<button class="icon-btn" data-action="overview" aria-label="Overzicht">${BARS}</button>` : ""}${settings ? `<button class="icon-btn" data-action="settings" aria-label="Instellingen">${GEAR}</button>` : ""}</header>`;
 }
 
 // A screen's header with a way back instead of the logo.

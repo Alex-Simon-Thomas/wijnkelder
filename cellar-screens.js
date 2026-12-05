@@ -129,9 +129,12 @@ function listHtml() {
   return top + wines.map((w) => wineCard(w)).join("");
 }
 
+// The chips: an Overzicht bar's filter first ("Anjou ×", a tap takes it away), then the type chips.
 function chipsHtml() {
-  const { chip } = state.view;
-  return CHIPS.map((c) => `<button class="chip${c.key === chip ? " on" : ""}" data-action="chip" data-chip="${c.key}"
+  const { chip, filter } = state.view;
+  const filterChip = filter ? `<button class="chip on filter" data-action="filter-clear"
+    aria-label="Filter ${esc(filter.label)} weghalen">${esc(filter.label)} <span aria-hidden="true">×</span></button>` : "";
+  return filterChip + CHIPS.map((c) => `<button class="chip${c.key === chip ? " on" : ""}" data-action="chip" data-chip="${c.key}"
     aria-pressed="${c.key === chip}">${esc(c.label)}</button>`).join("");
 }
 
@@ -154,7 +157,7 @@ export function showCellar() {
       <div class="chips" role="group" aria-label="Filter">${chipsHtml()}</div>`
     : "";
   const steps = cellar.wines.length ? startCardSteps() : null;
-  show(`${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true })}
+  show(`${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true, overview: true })}
     ${offlineLine()}${installHint()}${steps ? startCardHtml(steps, { full: false }) : ""}${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
 }
 

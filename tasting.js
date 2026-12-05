@@ -128,6 +128,43 @@ export function idRequests(latest, wine) {
   return request ? [request] : [];
 }
 
+// ---- Jullie scores (Overzicht) ----
+
+// You next to the other person who scored the most of the same wines (in practice your partner).
+// Null when no one shares a scored wine with you. `rows`: every wine you both scored, finished
+// ones too, the biggest difference first, then by title, as { wine, mine, theirs, diff }.
+// `favourites`: both 4 stars or more, the highest together first, up to three. `disagreements`:
+// two stars or more apart, the biggest first, up to three. Wines no longer in the kelder are left out.
+export function scoreComparison(scores, wines, me) {
+  if (!me) return null;
+  const byId = new Map(wines.map((w) => [w.id, w]));
+  const starsOf = new Map(); // person → wineId → stars, their first score of each wine
+  for (const s of scores) {
+    if (!s.stars || !s.person || !byId.has(s.wineId)) continue;
+    const person = s.person.toLowerCase();
+    if (!starsOf.has(person)) starsOf.set(person, new Map());
+    if (!starsOf.get(person).has(s.wineId)) starsOf.get(person).set(s.wineId, s.stars);
+  }
+  const mine = starsOf.get(me.toLowerCase());
+  if (!mine) return null;
+  const shared = (person) => [...starsOf.get(person).keys()].filter((id) => mine.has(id));
+  const other = [...starsOf.keys()]
+    .filter((p) => !sameEmail(p, me))
+    .map((p) => ({ p, n: shared(p).length }))
+    .filter(({ n }) => n > 0)
+    .sort((a, b) => b.n - a.n || a.p.localeCompare(b.p))[0]?.p;
+  if (!other) return null;
+  const byTitle = (a, b) => normalize(wineTitle(a.wine)).localeCompare(normalize(wineTitle(b.wine)), "nl");
+  const rows = shared(other).map((id) => {
+    const row = { wine: byId.get(id), mine: mine.get(id), theirs: starsOf.get(other).get(id) };
+    return { ...row, diff: Math.abs(row.mine - row.theirs) };
+  }).sort((a, b) => b.diff - a.diff || byTitle(a, b));
+  const favourites = rows.filter((r) => r.mine >= 4 && r.theirs >= 4)
+    .sort((a, b) => (b.mine + b.theirs) - (a.mine + a.theirs) || byTitle(a, b)).slice(0, 3);
+  const disagreements = rows.filter((r) => r.diff >= 2).slice(0, 3);
+  return { other, rows, favourites, disagreements };
+}
+
 // ---- Fles open and undo ----
 
 // Fles open, planned on the latest read: voorraad −1 and a row in Geopend, in one batch.

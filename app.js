@@ -7,6 +7,7 @@ import { state, app, session, device, endEdit, endUndo } from "./state.js";
 import { showCellar, showFinished, showWine, showList, refreshList, redrawStored } from "./cellar-screens.js";
 import { showAdd, typedOnAdd } from "./add-screen.js";
 import { showChoose, showSettings, showSoon, showKeySetup, leaveKeySetup } from "./screens.js";
+import { showOverview, pickBarKind, pickBar } from "./overview-screen.js";
 import {
   start, signInAndRoute, signOut, refresh, newCellar, partnerCellar, backOnline,
 } from "./opening.js";
@@ -38,6 +39,9 @@ const actions = {
   choose: () => showChoose(),
   retry: () => state.retry?.(),
   settings: () => showSettings(),
+  overview: toList(showOverview),
+  "overview-by": pickBarKind,
+  "overview-bar": pickBar,
   // Terug from a wine goes to the list it was opened from; from Instellingen, to the Kelder list.
   back: toList(() => showList(state.place.name === PLACE.wine ? listOf(state.place) : LIST.cellar)),
   wine: (button) => {
@@ -53,6 +57,10 @@ const actions = {
   "add-one": addOne,
   chip: (button) => {
     state.view.chip = button.dataset.chip;
+    refreshList();
+  },
+  "filter-clear": () => {
+    state.view.filter = null;
     refreshList();
   },
   "nav-cellar": toList(showCellar),

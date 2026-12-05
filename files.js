@@ -11,6 +11,7 @@ self.APP_FILES = [
   "screens.js",
   "cellar-screens.js",
   "add-screen.js",
+  "overview-screen.js",
   "opening.js",
   "writes.js",
   "gemini-flow.js",

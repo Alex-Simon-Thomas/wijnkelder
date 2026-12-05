@@ -10,7 +10,7 @@ import {
 } from "./tasting.js";
 import { bottles } from "./html.js";
 import {
-  state, app, session, me, today, thisYear, requireConnection, endEdit, endUndo, forgetDraft,
+  state, app, session, me, today, thisYear, requireConnection, endEdit, endUndo, forgetDraft, freshView,
 } from "./state.js";
 import { showCellar, showCurrent, showWine } from "./cellar-screens.js";
 import { showAdd, showDuplicate } from "./add-screen.js";
@@ -49,7 +49,7 @@ async function reloadAfterWrite(token, message, { list = false, wrote = true } =
   await writeBackIds(token);
   state.notice = message;
   if (list || state.place.name === PLACE.cellar) {
-    state.view = { query: "", chip: "all" };
+    state.view = freshView();
     return showCellar();
   }
   return showCurrent();

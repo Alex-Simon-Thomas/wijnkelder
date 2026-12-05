@@ -6,6 +6,7 @@ import { NAV } from "./html.js";
 export const SCREEN_ACTIONS = new Set([
   "chip", "settings", "back", "choose", "wine", "wine-back", "edit", "star", "key-setup", "key-skip", "key-cancel", "hint-close",
   "start-key", "start-share", "start-hide",
+  "overview", "overview-by", "overview-bar", "filter-clear",
   ...NAV.map(([key]) => `nav-${key}`),
 ]);
 

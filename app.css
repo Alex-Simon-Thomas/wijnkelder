@@ -354,3 +354,32 @@ button.step .txt b { color: var(--accent); }
 .card.start p.start-hide { margin: 2px 0 0; }
 .start.small { padding-block: 10px 8px; }
 .start.small .step { padding: 6px 0; }
+
+/* Overzicht: Je kelder in bars, Jullie scores side by side. */
+.head .icon-btn + .icon-btn { margin-left: -6px; }
+.chip.filter { display: inline-flex; gap: 4px; align-items: center; }
+.overview .chips { margin: 4px 0 8px; }
+.bars { display: flex; flex-direction: column; gap: 2px; }
+.bar {
+  display: grid; grid-template-columns: 6.5rem 1fr 2rem; gap: 8px; align-items: center; width: 100%;
+  padding: 7px 4px; font: inherit; font-size: 0.875rem; color: var(--ink); text-align: left;
+  background: none; border: 0; border-radius: 8px; cursor: pointer;
+}
+.bar:active { background: var(--accent-soft); }
+.bar.apart { margin-top: 6px; }
+.bar.apart + .bar.apart { margin-top: 0; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { display: block; height: 10px; }
+.bar-track i { display: block; height: 100%; border-radius: 5px; transform-origin: left; }
+.bar-count { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The bars grow in once, one after another, when Overzicht opens. */
+.bars.grow .bar-track i { animation: bar-grow 600ms cubic-bezier(0.2, 0, 0, 1) backwards; animation-delay: calc(var(--i) * 60ms); }
+@keyframes bar-grow { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .bars.grow .bar-track i { animation: none; } }
+.compare-line { font-size: 0.9rem; }
+.compare { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.875rem; }
+.compare th, .compare td { padding: 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+.compare thead th { border-top: 0; color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+.compare tbody th { font-weight: 400; padding-right: 8px; overflow-wrap: anywhere; }
+.compare td { white-space: nowrap; padding-left: 6px; }
+.compare .stars { margin: 0; font-size: 0.8rem; }

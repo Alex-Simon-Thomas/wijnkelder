@@ -15,10 +15,16 @@ export const offlineStore = createOfflineStore(localStorage);
 export const device = createDevice(localStorage);
 export const app = document.getElementById("app");
 
+// The Kelder list with no search, Alles, and no Overzicht bar's filter.
+export function freshView() {
+  return { query: "", chip: "all", filter: null };
+}
+
 export const state = {
   cellar: null, // { title, header, wines, … } once read
   offlineSince: null, // when the stored copy on screen was read, until the kelder is read again
-  view: { query: "", chip: "all" }, // the Kelder list's search and chip
+  view: freshView(), // the Kelder list's search, chip and Overzicht bar, in memory only
+  overview: { by: "region" }, // what Je kelder on Overzicht counts by (BAR_KINDS in cellar.js)
   place: { name: PLACE.cellar }, // the screen a write returns to (see places.js)
   notice: "", // a short line above the next screen after a save, shown once
   retry: null, // what the retry button on an error does
