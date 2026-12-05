@@ -10,6 +10,7 @@ self.APP_FILES = [
   "sheets.js",
   "cellar.js",
   "wine-form.js",
+  "tasting.js",
   "privacy.html",
   "voorwaarden.html",
   "manifest.webmanifest",

@@ -1,6 +1,7 @@
 // Google sign-in (Google Identity Services, token model) and the Sheets and Drive calls.
 // Browser only. Every failure becomes an AppError with a code the screens know.
-import { newCellarRequest, missingTabs, rowsToWines, wineToRow, cellRange, HEADERS, TABS } from "./sheets.js";
+import { newCellarRequest, missingTabs, wineToRow, cellRange, HEADERS, TABS } from "./sheets.js";
+import { cellarFromValues } from "./tasting.js";
 
 // Public by design (ADR 0003): browser sign-in has no secret.
 const CLIENT_ID = "285089346931-kg2sol4mbbeg8tdrr2l9bkbcmr2as328.apps.googleusercontent.com";
@@ -103,25 +104,35 @@ export async function createCellar(token) {
   return sheet.spreadsheetId;
 }
 
-// Reads the kelder: { title, header, wines }. A trashed sheet is not-found; one without the four tabs is not-a-cellar.
+// Reads the kelder: { title, ...cellarFromValues } with every tab, and each tab's sheetId for writes.
+// A trashed sheet is not-found; one without the four tabs is not-a-cellar.
 export async function readCellar(token, cellarId) {
   const id = encodeURIComponent(cellarId);
   const [file, meta] = await Promise.all([
     call(`https://www.googleapis.com/drive/v3/files/${id}?fields=trashed`, token),
-    call(`${SHEETS}/${id}?fields=properties.title,sheets.properties.title`, token),
+    call(`${SHEETS}/${id}?fields=properties.title,sheets.properties(title,sheetId)`, token),
   ]);
   if (file.trashed) throw new AppError("not-found", "in trash");
   const missing = missingTabs(meta);
   if (missing.length) throw new AppError("not-a-cellar", `missing tabs: ${missing.join(", ")}`);
-  return { title: meta.properties.title, ...(await readWines(token, cellarId)) };
+  const sheetIds = Object.fromEntries(meta.sheets.map((s) => [s.properties.title, s.properties.sheetId]));
+  return { title: meta.properties.title, ...(await readTabs(token, cellarId, Object.values(TABS), sheetIds)) };
 }
 
-// Reads only the Wijnen tab: { header, wines }. For the re-read just before a write (ADR 0001).
-export async function readWines(token, cellarId) {
-  const id = encodeURIComponent(cellarId);
-  const range = encodeURIComponent(TABS.wines);
-  const values = await call(`${SHEETS}/${id}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`, token);
-  return { header: values.values?.[0] ?? [], wines: rowsToWines(values.values) };
+// Reads the named tabs in one call, for the re-read just before a write (ADR 0001).
+// Tabs not named come back empty; `sheetIds` are passed through for the write's requests.
+export async function readTabs(token, cellarId, tabs, sheetIds = {}) {
+  const ranges = tabs.map((t) => `ranges=${encodeURIComponent(`'${t}'`)}`).join("&");
+  const data = await call(
+    `${SHEETS}/${encodeURIComponent(cellarId)}/values:batchGet?${ranges}&valueRenderOption=UNFORMATTED_VALUE`, token);
+  const valuesByTab = Object.fromEntries(tabs.map((t, i) => [t, data.valueRanges?.[i]?.values ?? []]));
+  return cellarFromValues(valuesByTab, sheetIds);
+}
+
+// Applies Sheets requests (see sheets.js) in one spreadsheets.batchUpdate: all or nothing.
+export async function applyRequests(token, cellarId, requests) {
+  if (!requests.length) return;
+  await call(`${SHEETS}/${encodeURIComponent(cellarId)}:batchUpdate`, token, { method: "POST", body: { requests } });
 }
 
 // Adds a wine as a new row under the last one. RAW, so a name starting with "=" stays text.

@@ -1,7 +1,7 @@
 // The Toevoegen form: typed text to a wine, with Dutch errors.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wineFromForm, FORM_FIELDS } from "../wine-form.js";
+import { wineFromForm, wineToForm, changedFields, FORM_FIELDS } from "../wine-form.js";
 import { WINE_COLUMNS } from "../sheets.js";
 
 const YEAR = 2026;
@@ -65,4 +65,20 @@ test("a vintage after next year is refused, next year is fine", () => {
 test("a price takes a comma or a point, rounded to cents", () => {
   assert.equal(wineFromForm({ name: "X", wineType: "red", price: "12.5" }, { year: YEAR }).wine.price, 12.5);
   assert.equal(wineFromForm({ name: "X", wineType: "red", price: "9,999" }, { year: YEAR }).wine.price, 10);
+});
+
+test("Bewerken fills the form from a wine, and an untouched form changes nothing", () => {
+  const { wine } = wineFromForm(typed, { year: YEAR });
+  const values = wineToForm(wine);
+  assert.equal(values.grapes, "tempranillo, graciano");
+  assert.equal(values.price, "14,99");
+  assert.equal(values.occasion, "");
+  const again = wineFromForm(values, { year: YEAR }).wine;
+  assert.deepEqual(changedFields(wine, again), []);
+  assert.deepEqual(changedFields(wine, { ...again, stock: 5, grapes: ["tempranillo"] }), ["grapes", "stock"]);
+});
+
+test("Bewerken allows voorraad 0 for a gedronken wine; Toevoegen doesn't", () => {
+  assert.equal(wineFromForm({ ...typed, stock: "0" }, { year: YEAR, minStock: 0 }).wine.stock, 0);
+  assert.ok(wineFromForm({ ...typed, stock: "0" }, { year: YEAR }).errors.stock);
 });

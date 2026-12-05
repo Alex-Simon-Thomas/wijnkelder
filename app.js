@@ -1,12 +1,19 @@
-// The screens: sign in, choose how to start, the Kelder list, Toevoegen, Settings, and short Dutch errors.
+// The screens: sign in, choose how to start, the Kelder list, a wine, Toevoegen and Bewerken,
+// Gedronken, Settings, and short Dutch errors.
 import {
-  loadGis, loadPicker, signIn, getAccount, createCellar, readCellar, readWines, appendWine, updateWineCells, pickSheet,
+  loadGis, loadPicker, signIn, getAccount, createCellar, readCellar, readTabs, appendWine, updateWineCells, applyRequests,
+  pickSheet,
   sheetUrl, AppError,
 } from "./google.js";
 import { createSession } from "./session.js";
-import { newWineId, cellRange, WINE_TYPES } from "./sheets.js";
-import { CHIPS, typeLabel, visibleWines, cellarSummary, windowState, wineTitle, findDuplicate, inStock } from "./cellar.js";
-import { wineFromForm } from "./wine-form.js";
+import { newWineId, cellRange, wineCellRequest, TABS, WINE_TYPES } from "./sheets.js";
+import {
+  CHIPS, typeLabel, visibleWines, cellarSummary, windowState, wineTitle, findDuplicate, inStock, googleSearchUrl,
+} from "./cellar.js";
+import { wineFromForm, wineToForm, changedFields } from "./wine-form.js";
+import {
+  firstName, scoresFor, ownScore, saveScoreRequests, openBottlePlan, undoOpenPlan, addBottlePlan, openedFor, finishedWines,
+} from "./tasting.js";
 
 // Registers the service worker so the app opens with no signal.
 // updateViaCache "none": the update check skips the HTTP cache for sw.js and files.js.
@@ -22,12 +29,26 @@ let view = { query: "", chip: "all" }; // the Kelder list's search and chip
 let draft = null; // what was typed on Toevoegen and not saved yet
 let pending = null; // { wine } waiting on the duplicate question
 let notice = ""; // a short line above the list after a save
+let current = { name: "cellar" }; // the screen a write returns to: cellar, wine (with id and from), finished
+let editing = null; // { id, before } while Bewerken is open
+let scoreDraft = null; // { wineId, stars, note } while you set your score
+let undo = null; // { opened, title, timer } for a few seconds after Fles open
+
+const UNDO_MS = 8000;
 
 const thisYear = () => new Date().getFullYear();
 const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local time
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const bottles = (n) => (n === 1 ? "1 fles" : `${n} flessen`);
+// "2026-12-05" to "5 dec 2026".
+const dateLabel = (iso) => {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso ?? "") ? new Date(`${iso}T12:00:00`) : null;
+  return d ? d.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" }) : iso ?? "";
+};
+const starText = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+const priceText = (p) => (p == null ? null : `€ ${p.toFixed(2).replace(".", ",")}`);
+const me = () => session.account()?.email ?? "";
 
 const LOGO = `<img class="logo" src="icons/logo.svg" width="34" height="34" alt="">`;
 const LEGAL = `<p class="links"><a href="privacy.html">Privacy</a> · <a href="voorwaarden.html">Voorwaarden</a></p>`;
@@ -95,7 +116,9 @@ const NAV = [
 ];
 
 // Actions that only change the screen. They never wait on Google, so they are never locked.
-const SCREEN_ACTIONS = new Set(["chip", "settings", "back", "choose", ...NAV.map(([key]) => `nav-${key}`)]);
+const SCREEN_ACTIONS = new Set([
+  "chip", "settings", "back", "choose", "wine", "wine-back", "edit", "star", ...NAV.map(([key]) => `nav-${key}`),
+]);
 
 function nav(current) {
   return `<nav class="nav" aria-label="Menu">${NAV.map(([key, label]) => `
@@ -125,12 +148,21 @@ function windowText(wine) {
   }
 }
 
-function wineCard(wine) {
+// Scores in short, for a card: "Alex ★4 · Sanne ★5".
+function scoresShort(wine) {
+  return scoresFor(cellar.scores, wine.id, { me: me(), people: cellar.people })
+    .map((s) => `${firstName(s.person, cellar.people)} ★${s.stars}`).join(" · ");
+}
+
+// A wine on the Kelder list or Gedronken. The card opens the wine; `extra` sits beside it.
+function wineCard(wine, { from = "cellar", foot, extra = "" } = {}) {
   const where = [wine.region ?? wine.country, wine.grapes.join(", ")].filter(Boolean).join(" · ");
-  const foot = [bottles(wine.stock), windowText(wine)].filter(Boolean).join(" · ");
-  return `<article class="card wine">${bottleIcon(wine.wineType)}
-    <div class="txt"><b>${esc(wineTitle(wine) || "Naamloze wijn")}</b>${where ? `<p>${esc(where)}</p>` : ""}
-    <div class="foot"><span>${esc(foot)}</span></div></div></article>`;
+  const footText = foot ?? [bottles(wine.stock), windowText(wine)].filter(Boolean).join(" · ");
+  const scores = scoresShort(wine);
+  return `<article class="card wine"><button class="wine-open" data-action="wine" data-id="${esc(wine.id)}" data-from="${from}">
+    ${bottleIcon(wine.wineType)}
+    <span class="txt"><b>${esc(wineTitle(wine) || "Naamloze wijn")}</b>${where ? `<span class="where">${esc(where)}</span>` : ""}
+    <span class="foot">${esc(footText)}</span>${scores ? `<span class="stars-short">${esc(scores)}</span>` : ""}</span></button>${extra}</article>`;
 }
 
 function listHtml() {
@@ -151,7 +183,7 @@ function listHtml() {
       : "";
     return `${top}<p class="muted center">Geen wijnen gevonden.${why}</p>`;
   }
-  return top + wines.map(wineCard).join("");
+  return top + wines.map((w) => wineCard(w)).join("");
 }
 
 function chipsHtml() {
@@ -160,6 +192,8 @@ function chipsHtml() {
 }
 
 function showKelder() {
+  current = { name: "cellar" };
+  editing = null;
   const { bottles: n, drinkNow } = cellarSummary(cellar.wines, thisYear());
   const tools = cellar.wines.some(inStock)
     ? `<input class="search" id="search" type="search" placeholder="Zoek wijn of gerecht…" aria-label="Zoek in je kelder"
@@ -201,8 +235,10 @@ function typePicker(values, errors) {
 function showAdd(values = draft ?? { stock: "1" }, errors = {}) {
   const f = (key, label, opts) => field(key, label, values, errors, opts);
   const count = Object.keys(errors).length;
-  show(`${header()}
-    <h2 tabindex="-1">Wijn toevoegen</h2>
+  const top = editing
+    ? `<header class="head"><button class="icon-btn back" data-action="wine-back" aria-label="Terug">‹</button><h1 tabindex="-1">Wijn bewerken</h1></header>`
+    : `${header()}<h2 tabindex="-1">Wijn toevoegen</h2>`;
+  show(`${top}
     ${count ? `<p class="card error" role="alert">Kijk nog even naar ${count === 1 ? "het veld met een melding" : "de velden met een melding"}.</p>` : ""}
     <form id="wine-form" class="form" novalidate>
       ${f("producer", "Producent", { placeholder: "Marqués de Riscal" })}
@@ -219,8 +255,9 @@ function showAdd(values = draft ?? { stock: "1" }, errors = {}) {
       ${f("tastingNotes", "Proefnotities", { kind: "textarea" })}
       ${f("pairings", "Gerechten", { placeholder: "lamsbout, chorizo" })}
       <button class="btn primary" type="submit">Opslaan</button>
+      ${editing ? `<button class="btn" type="button" data-action="wine-back">Annuleren</button>` : ""}
     </form>
-    ${nav("add")}`);
+    ${nav(editing ? null : "add")}`);
   if (count) app.querySelector("[aria-invalid], .types[aria-describedby] input")?.focus();
 }
 
@@ -242,7 +279,134 @@ function showDuplicate(wine, existing) {
     <p class="links"><button class="link" data-action="nav-add">Terug naar het formulier</button></p>`);
 }
 
-// Wat eten we and Gedronken come in later releases.
+// ---- Wijn (detail) ----
+
+// One row of the field list; an empty field shows a dash, so Bewerken shows what's missing.
+const fieldRow = (label, value) =>
+  `<div><dt>${label}</dt><dd>${value == null || value === "" ? `<span class="muted">—</span>` : esc(value)}</dd></div>`;
+
+const textBlock = (t) => (t ? `<p>${esc(t)}</p>` : `<p class="muted">—</p>`);
+
+function scoresHtml(wine) {
+  const all = scoresFor(cellar.scores, wine.id, { me: me(), people: cellar.people });
+  const others = all.filter((s) => s.person !== me().toLowerCase());
+  const mine = ownScore(cellar.scores, wine.id, me());
+  const draftHere = scoreDraft?.wineId === wine.id ? scoreDraft : null;
+  const stars = draftHere?.stars ?? mine?.stars ?? 0;
+  const note = draftHere?.note ?? mine?.note ?? "";
+  const starButtons = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="star${n <= stars ? " on" : ""}"
+    data-action="star" data-stars="${n}" role="radio" aria-checked="${n === stars}"
+    aria-label="${n} ${n === 1 ? "ster" : "sterren"}">★</button>`).join("");
+  const otherScores = others.map((s) => `<div class="score">
+      <p><b>${esc(firstName(s.person, cellar.people))}</b> <span class="stars" aria-label="${s.stars} van 5 sterren">${starText(s.stars)}</span></p>
+      ${s.note ? `<p class="score-note">${esc(s.note)}</p>` : ""}</div>`).join("");
+  return `<section class="card scores"><h2>Scores</h2>
+    ${otherScores || `<p class="muted">${mine ? "Nog geen score van je partner." : "Nog geen scores."}</p>`}
+    <form id="score-form" class="score-form" novalidate>
+      <p class="score-label"><b>Jouw score</b> <span class="muted small">${esc(firstName(me(), cellar.people))}</span></p>
+      <div class="star-row" role="radiogroup" aria-label="Jouw score">${starButtons}</div>
+      <label class="sr" for="score-note">Notitie bij je score</label>
+      <textarea id="score-note" name="note" rows="2" maxlength="500" placeholder="Korte notitie (mag leeg blijven)">${esc(note)}</textarea>
+      <button class="btn primary" type="submit"${stars ? "" : " disabled"}>${mine ? "Score bijwerken" : "Score opslaan"}</button>
+    </form></section>`;
+}
+
+function showWine(id, from = "cellar") {
+  const wine = cellar?.wines.find((w) => w.id === id);
+  if (!wine) return from === "finished" ? showFinished() : showKelder();
+  current = { name: "wine", id, from };
+  editing = null;
+  const opened = openedFor(cellar.opened, wine.id);
+  const where = [wine.wineType ? typeLabel(wine.wineType) : null, wine.region, wine.country].filter(Boolean).join(" · ");
+  const top = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
+  notice = "";
+  const title = [wine.name ?? wine.producer ?? "Naamloze wijn", wine.vintage].filter((p) => p != null).join(" ");
+  const window = windowText(wine);
+  const pairings = wine.pairings.length
+    ? `<ul class="tags">${wine.pairings.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : `<p class="muted">—</p>`;
+  const drinkWindow = [wine.drinkFrom, wine.drinkTo].some((y) => y != null) ? `${wine.drinkFrom ?? "…"}–${wine.drinkTo ?? "…"}` : null;
+  show(`<header class="head"><button class="icon-btn back" data-action="back" aria-label="Terug">‹</button>
+      <h1 tabindex="-1">${from === "finished" ? "Gedronken" : "Wijn"}</h1></header>
+    ${top}
+    <section class="card wine-top">${bottleIcon(wine.wineType, 30, 80)}
+      <div class="txt">${wine.producer && wine.name ? `<p class="muted">${esc(wine.producer)}</p>` : ""}
+        <h2>${esc(title)}</h2>
+        ${where ? `<p class="muted">${esc(where)}</p>` : ""}
+        <p class="stock">${wine.stock > 0 ? bottles(wine.stock) : "Gedronken, geen flessen meer"}${window ? ` · ${esc(window)}` : ""}</p>
+      </div></section>
+    <div class="actions">
+      <button class="btn primary" data-action="open-bottle"${wine.stock > 0 ? "" : " disabled"}>Fles open</button>
+      <button class="btn" data-action="add-one" data-id="${esc(wine.id)}">+1 fles</button>
+    </div>
+    ${scoresHtml(wine)}
+    <section class="card"><h2>Beschrijving</h2>${textBlock(wine.description)}
+      <h2>Proefnotities</h2>${textBlock(wine.tastingNotes)}
+      <h2>Gerechten</h2>${pairings}</section>
+    <section class="card"><dl class="fields">
+      ${fieldRow("Producent", wine.producer)}${fieldRow("Naam", wine.name)}${fieldRow("Jaargang", wine.vintage)}
+      ${fieldRow("Type", wine.wineType ? typeLabel(wine.wineType) : null)}${fieldRow("Druiven", wine.grapes.join(", "))}
+      ${fieldRow("Land", wine.country)}${fieldRow("Regio", wine.region)}${fieldRow("Voorraad", bottles(wine.stock))}
+      ${fieldRow("Drinkvenster", drinkWindow)}${fieldRow("Prijs", priceText(wine.price))}${fieldRow("Winkel", wine.shop)}
+      ${fieldRow("Cadeau of gelegenheid", wine.occasion)}${fieldRow("Toegevoegd", dateLabel(wine.added))}
+    </dl></section>
+    <section class="card"><h2>Geopend</h2>
+      ${opened.length
+        ? `<ul class="opened">${opened.map((o) => `<li>${esc(dateLabel(o.date))} · ${esc(firstName(o.person, cellar.people))}</li>`).join("")}</ul>`
+        : `<p class="muted">Nog geen fles geopend.</p>`}</section>
+    <button class="btn" data-action="edit">Bewerken</button>
+    <a class="btn" href="${esc(googleSearchUrl(wine))}" target="_blank" rel="noopener">Zoek op Google</a>
+    ${undoHtml()}
+    ${nav(from)}`);
+}
+
+// The bar after Fles open, with Ongedaan maken, while the undo lasts.
+function undoHtml() {
+  return undo ? `<div class="toast" role="status"><span>Fles geopend: ${esc(undo.title)}</span>
+    <button data-action="undo-open">Ongedaan maken</button></div>` : "";
+}
+
+function startUndo(opened, title) {
+  clearTimeout(undo?.timer);
+  undo = {
+    opened,
+    title,
+    timer: setTimeout(() => {
+      undo = null;
+      app.querySelector(".toast")?.remove();
+    }, UNDO_MS),
+  };
+}
+
+function endUndo() {
+  clearTimeout(undo?.timer);
+  undo = null;
+}
+
+// ---- Gedronken ----
+
+function showFinished() {
+  current = { name: "finished" };
+  editing = null;
+  const wines = finishedWines(cellar.wines, cellar.opened);
+  const top = notice ? `<p class="note" role="status">${esc(notice)}</p>` : "";
+  notice = "";
+  const cards = wines.map((wine) => {
+    const dates = openedFor(cellar.opened, wine.id).map((o) => dateLabel(o.date));
+    const foot = dates.length ? `Geopend: ${dates.slice(0, 3).join(", ")}${dates.length > 3 ? " …" : ""}` : "Geen flessen meer";
+    return wineCard(wine, {
+      from: "finished",
+      foot,
+      extra: `<button class="mini" data-action="add-one" data-id="${esc(wine.id)}" aria-label="+1 fles: ${esc(wineTitle(wine))}">+1 fles</button>`,
+    });
+  }).join("");
+  show(`${header(wines.length === 1 ? "1 wijn gedronken" : `${wines.length} wijnen gedronken`, { settings: true })}
+    <h2 tabindex="-1">Gedronken</h2>
+    ${top}
+    ${cards || `<section class="card"><p>Nog niets gedronken. Wijnen waarvan alle flessen op zijn, komen hier met jullie scores.</p></section>`}
+    ${nav("finished")}`);
+}
+
+// Wat eten we comes in a later release.
 function showSoon(key, title, text) {
   show(`${header()}<section class="card"><h2 tabindex="-1">${title}</h2><p>${text}</p>
     <p class="muted small">Komt in een volgende update.</p></section>${nav(key)}`);
@@ -364,38 +528,50 @@ async function openCellar(token = session.token()) {
   }
 }
 
-// After a write: forget the typed wine, read the kelder again, show the whole list and say what changed.
-async function saved(token, message) {
-  draft = null;
-  pending = null;
+// After a write: read the kelder again and say what changed, on the screen the write came from.
+// From Toevoegen, the typed wine is forgotten and the whole list shows.
+async function saved(token, message, { list = false } = {}) {
   cellar = await readCellar(token, session.cellarId());
   await keepIds(token);
-  view = { query: "", chip: "all" };
   notice = message;
-  showKelder();
+  if (list || current.name === "cellar") {
+    draft = null;
+    pending = null;
+    view = { query: "", chip: "all" };
+    return showKelder();
+  }
+  if (current.name === "wine") return showWine(current.id, current.from);
+  return showFinished();
 }
 
 // Every write: a token first (from the tap, so Google's popup may open), then a fresh read of the
-// Wijnen tab just before writing (ADR 0001). A failure offers `retry`; an expired token asks for a tap.
-async function write(busyText, retry, task) {
+// tabs it changes just before writing (ADR 0001), so two phones don't undo each other's bottles.
+// A failure offers `retry`; an expired token asks for a tap.
+async function write(busyText, retry, task, tabs = [TABS.wines]) {
   try {
     const token = await tokenFromTap();
     showBusy(busyText);
-    await task(token, await readWines(token, session.cellarId()));
+    await task(token, await readTabs(token, session.cellarId(), tabs, cellar.sheetIds));
   } catch (err) {
     if (err.code === "expired") session.tokenExpired();
     showError(err, retry);
   }
 }
 
+// The wine is no longer in the sheet (removed on the other phone): back to the list.
+async function wineGone(token) {
+  await saved(token, "Deze wijn staat niet meer in je kelder.", { list: true });
+}
+
 async function addWine(token, cols, wine) {
   const row = { ...wine, id: newWineId(), added: today() };
   await appendWine(token, session.cellarId(), cols, row);
-  await saved(token, `${wineTitle(row)} staat in je kelder.`);
+  await saved(token, `${wineTitle(row)} staat in je kelder.`, { list: true });
 }
 
 // Saves the form. The fresh read lets the duplicate check see the other phone's wines too.
 function saveWine(values) {
+  if (editing) return saveEdit(values);
   draft = values;
   const { wine, errors } = wineFromForm(values, { year: thisYear() });
   if (Object.keys(errors).length) return showAdd(values, errors);
@@ -416,8 +592,113 @@ function addToExisting() {
     const changes = [{ row: existing.row, key: "stock", value: total }];
     if (existing.idIsNew) changes.push({ row: existing.row, key: "id", value: existing.id });
     await updateWineCells(token, session.cellarId(), cols, changes);
-    await saved(token, `${wineTitle(existing)}: nu ${bottles(total)}.`);
+    await saved(token, `${wineTitle(existing)}: nu ${bottles(total)}.`, { list: true });
   });
+}
+
+// Bewerken: writes only the fields the person changed, onto the wine as it is now in the sheet.
+function saveEdit(values) {
+  draft = values;
+  const { id, before } = editing;
+  const { wine, errors } = wineFromForm(values, { year: thisYear(), minStock: 0 });
+  if (Object.keys(errors).length) return showAdd(values, errors);
+  return write("De wijn wordt opgeslagen…", () => saveEdit(values), async (token, fresh) => {
+    const now = fresh.wines.find((w) => w.id === id);
+    if (!now) return wineGone(token);
+    const requests = changedFields(before, wine)
+      .map((key) => wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, now.row, key, wine[key]))
+      .filter(Boolean);
+    await applyRequests(token, session.cellarId(), requests);
+    editing = null;
+    draft = null;
+    await saved(token, requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd.");
+  });
+}
+
+function startEdit() {
+  const wine = cellar.wines.find((w) => w.id === current.id);
+  if (!wine) return showKelder();
+  const values = wineToForm(wine);
+  // Compare against the form's own reading of the wine, so an untouched field never counts as changed.
+  editing = { id: wine.id, before: wineFromForm(values, { year: thisYear(), minStock: 0 }).wine };
+  draft = null;
+  showAdd(values);
+}
+
+function leaveEdit() {
+  editing = null;
+  draft = null;
+  showWine(current.id, current.from);
+}
+
+// Fles open: voorraad −1 and a row in Geopend, in one write. Undo stays offered for a few seconds.
+function openBottle() {
+  const { id } = current;
+  endUndo();
+  return write("De fles wordt geopend…", openBottle, async (token, fresh) => {
+    const plan = openBottlePlan(fresh, { wineId: id, me: me(), date: today() });
+    if (!plan) {
+      const wine = fresh.wines.find((w) => w.id === id);
+      return wine ? saved(token, "Er zijn geen flessen meer van deze wijn.") : wineGone(token);
+    }
+    await applyRequests(token, session.cellarId(), plan.requests);
+    const wine = fresh.wines.find((w) => w.id === id);
+    startUndo(plan.opened, wineTitle(wine));
+    await saved(token, plan.stock > 0 ? `Nog ${bottles(plan.stock)} over.` : "Dat was de laatste fles. De wijn staat nu bij Gedronken.");
+  }, [TABS.wines, TABS.opened]);
+}
+
+function undoOpen() {
+  if (!undo) return;
+  const { opened } = undo;
+  endUndo();
+  return write("De fles gaat terug in de kelder…", undoOpen, async (token, fresh) => {
+    const plan = undoOpenPlan(fresh, opened);
+    if (!plan) return wineGone(token);
+    await applyRequests(token, session.cellarId(), plan.requests);
+    await saved(token, `Ongedaan gemaakt: weer ${bottles(plan.stock)}.`);
+  }, [TABS.wines, TABS.opened]);
+}
+
+// +1 fles, from the wine or from Gedronken: brings a gedronken wine back to the kelder.
+function addOne(button) {
+  const id = button.dataset.id;
+  const again = () => addOne(button);
+  return write("De fles wordt toegevoegd…", again, async (token, fresh) => {
+    const plan = addBottlePlan(fresh, id);
+    if (!plan) return wineGone(token);
+    await applyRequests(token, session.cellarId(), plan.requests);
+    await saved(token, plan.stock === 1 ? `${wineTitle(plan.wine)} is terug in je kelder.` : `Nu ${bottles(plan.stock)}.`);
+  });
+}
+
+// Your score: tapping a star only changes the screen; Opslaan writes it.
+function pickStar(button) {
+  const note = app.querySelector("#score-note")?.value ?? "";
+  scoreDraft = { wineId: current.id, stars: Number(button.dataset.stars), note };
+  const form = app.querySelector("#score-form");
+  form.querySelectorAll(".star").forEach((star) => {
+    const n = Number(star.dataset.stars);
+    star.classList.toggle("on", n <= scoreDraft.stars);
+    star.setAttribute("aria-checked", String(n === scoreDraft.stars));
+  });
+  form.querySelector("[type=submit]").disabled = false;
+}
+
+function saveScore(note) {
+  const wineId = current.id;
+  const stars = scoreDraft?.wineId === wineId ? scoreDraft.stars : ownScore(cellar.scores, wineId, me())?.stars;
+  if (!stars) return;
+  scoreDraft = { wineId, stars, note };
+  return write("Je score wordt opgeslagen…", () => saveScore(note), async (token, fresh) => {
+    if (!fresh.wines.some((w) => w.id === wineId)) return wineGone(token);
+    const requests = saveScoreRequests(fresh, {
+      wineId, me: me(), myName: session.account()?.firstName, stars, note, date: today(),
+    });
+    await applyRequests(token, session.cellarId(), requests);
+    scoreDraft = null;
+    await saved(token, "Je score is opgeslagen.");
+  }, [TABS.wines, TABS.scores, TABS.settings]);
 }
 
 function addAsSeparate() {
@@ -495,15 +776,36 @@ const actions = {
   choose: () => showChoose(),
   retry: () => retryAction(),
   settings: showSettings,
-  back: () => (cellar ? showKelder() : start()),
+  back: () => {
+    if (!cellar) return start();
+    if (current.name === "wine" && current.from === "finished") return showFinished();
+    return showKelder();
+  },
+  wine: (button) => {
+    scoreDraft = null;
+    endUndo();
+    showWine(button.dataset.id, button.dataset.from);
+  },
+  "wine-back": leaveEdit,
+  edit: startEdit,
+  star: pickStar,
+  "open-bottle": openBottle,
+  "undo-open": undoOpen,
+  "add-one": addOne,
   chip: (button) => {
     view.chip = button.dataset.chip;
     refreshList();
   },
   "nav-cellar": () => (cellar ? showKelder() : start()),
-  "nav-add": () => showAdd(),
+  "nav-add": () => {
+    if (editing) {
+      editing = null;
+      draft = null;
+    }
+    showAdd();
+  },
   "nav-wineAdvice": () => showSoon("wineAdvice", "Wat eten we", "Typ een gerecht en krijg wijnadvies uit je eigen kelder."),
-  "nav-finished": () => showSoon("finished", "Gedronken", "Hier komen de wijnen waarvan alle flessen op zijn, met jullie scores."),
+  "nav-finished": () => (cellar ? showFinished() : start()),
   "dup-add": addToExisting,
   "dup-new": addAsSeparate,
   "sign-out": () => {
@@ -511,6 +813,9 @@ const actions = {
     cellar = null;
     draft = null;
     pending = null;
+    editing = null;
+    scoreDraft = null;
+    endUndo();
     showSignIn();
   },
 };
@@ -545,7 +850,8 @@ app.addEventListener("click", (event) => {
 app.addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.target;
-  run("save", form.querySelector("[type=submit]"), () => saveWine(formValues(form)));
+  const task = form.id === "score-form" ? () => saveScore(form.elements.note.value) : () => saveWine(formValues(form));
+  run("save", form.querySelector("[type=submit]"), task);
 });
 
 // Typing in the search field filters the list at once, with no AI.

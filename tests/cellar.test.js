@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CHIPS, normalize, isDrinkNow, windowState, matchesSearch, visibleWines, cellarSummary, findDuplicate, wineTitle,
+  googleSearchUrl,
 } from "../cellar.js";
 
 const YEAR = 2026;
@@ -123,4 +124,8 @@ test("the card title joins producer, name and vintage", () => {
 test("normalize drops accents, case and extra spaces", () => {
   assert.equal(normalize("  Côtes  du RHÔNE "), "cotes du rhone");
   assert.equal(normalize(null), "");
+});
+
+test("Zoek op Google searches for producer, name and vintage", () => {
+  assert.equal(googleSearchUrl(riscal), "https://www.google.com/search?q=Marqu%C3%A9s%20de%20Riscal%20Reserva%202019");
 });

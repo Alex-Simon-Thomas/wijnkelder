@@ -24,7 +24,8 @@ const number = (v) => {
 
 // Turns the form's text into { wine, errors }. `errors` maps a field to a Dutch message;
 // the wine is only usable when it is empty. The id and `added` date are the caller's.
-export function wineFromForm(fields, { year }) {
+// `minStock` is 0 for Bewerken, where a gedronken wine keeps voorraad 0.
+export function wineFromForm(fields, { year, minStock = 1 }) {
   const errors = {};
   const wine = {};
   for (const key of ["producer", "name", "country", "region", "shop", "occasion", "description", "tastingNotes"]) {
@@ -45,9 +46,9 @@ export function wineFromForm(fields, { year }) {
   else errors.vintage = "Vul een jaartal in, of NV.";
 
   const stock = number(fields.stock);
-  if (stock === null) wine.stock = 1;
-  else if (Number.isInteger(stock) && stock >= 1 && stock <= 999) wine.stock = stock;
-  else errors.stock = "Vul een aantal flessen in, 1 of meer.";
+  if (stock === null) wine.stock = minStock;
+  else if (Number.isInteger(stock) && stock >= minStock && stock <= 999) wine.stock = stock;
+  else errors.stock = `Vul een aantal flessen in, ${minStock} of meer.`;
 
   const price = number(fields.price);
   if (Number.isNaN(price)) errors.price = "Vul een bedrag in, zoals 12,50.";
@@ -63,4 +64,23 @@ export function wineFromForm(fields, { year }) {
     errors.drinkTo = "Dit jaar ligt voor het beginjaar.";
   }
   return { wine, errors };
+}
+
+// A wine back to form text, for Bewerken: the Toevoegen form, filled in.
+export function wineToForm(wine) {
+  const fields = {};
+  for (const key of FORM_FIELDS) {
+    const value = wine[key];
+    if (Array.isArray(value)) fields[key] = value.join(", ");
+    else if (key === "price" && value != null) fields[key] = String(value).replace(".", ",");
+    else fields[key] = value == null ? "" : String(value);
+  }
+  return fields;
+}
+
+// The form fields whose value differs between two wines. Bewerken writes only these, so a bottle
+// the other phone opened meanwhile isn't undone by an edit that left the voorraad alone.
+export function changedFields(before, after) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return FORM_FIELDS.filter((key) => !same(before[key], after[key]));
 }

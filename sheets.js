@@ -186,3 +186,115 @@ export function settingsFromRows(values) {
   }
   return settings;
 }
+
+// ---- Scores, Geopend and Instellingen rows ----
+
+// Scores and Geopend columns: code name to the Dutch header. Read by header, like Wijnen.
+export const SCORE_COLUMNS = { wineId: "wijn", person: "persoon", stars: "sterren", note: "notitie", date: "datum" };
+export const OPENED_COLUMNS = { wineId: "wijn", date: "datum", person: "persoon" };
+
+// A date cell as "YYYY-MM-DD". The app writes text; a date typed into the sheet reads as a serial number.
+export function dateText(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return new Date(Date.UTC(1899, 11, 30) + Math.round(value) * 86_400_000).toISOString().slice(0, 10);
+  }
+  return isBlank(value) ? null : String(value).trim();
+}
+
+// A tab's values (header first) to records by `columns`, each with its 1-based sheet `row`.
+function rowsToRecords(values, columns) {
+  if (!values?.length) return [];
+  const [header, ...rows] = values;
+  const index = columnIndex(header);
+  const records = [];
+  rows.forEach((row, i) => {
+    if (!row?.some((cell) => !isBlank(cell))) return;
+    const record = { row: i + 2 };
+    for (const [key, h] of Object.entries(columns)) {
+      const j = index.get(h);
+      record[key] = j === undefined ? null : row[j] ?? null;
+    }
+    records.push(record);
+  });
+  return records;
+}
+
+const email = (v) => (isBlank(v) ? null : String(v).trim().toLowerCase());
+
+// Scores rows: { row, wineId, person (email, lower case), stars (1–5 or null), note, date }.
+export function scoresFromRows(values) {
+  return rowsToRecords(values, SCORE_COLUMNS).map((r) => {
+    const stars = parseCell(r.stars, "int");
+    return {
+      row: r.row,
+      wineId: parseCell(r.wineId, "text"),
+      person: email(r.person),
+      stars: stars >= 1 && stars <= 5 ? stars : null,
+      note: parseCell(r.note, "text"),
+      date: dateText(r.date),
+    };
+  });
+}
+
+// Geopend rows: { row, wineId, date, person }.
+export function openedFromRows(values) {
+  return rowsToRecords(values, OPENED_COLUMNS).map((r) => ({
+    row: r.row, wineId: parseCell(r.wineId, "text"), date: dateText(r.date), person: email(r.person),
+  }));
+}
+
+// A record to a row in the order of the tab's header; unknown columns stay empty.
+// An empty header (the tab was emptied by hand) means the app's own order.
+export function recordToRow(record, columns, header) {
+  const order = header?.length ? header : Object.values(columns);
+  const byHeader = new Map(Object.entries(columns).map(([key, h]) => [h, key]));
+  return order.map((h) => {
+    const key = byHeader.get(String(h ?? "").trim().toLowerCase());
+    return key ? record[key] ?? "" : "";
+  });
+}
+
+// ---- Requests for Sheets' spreadsheets.batchUpdate ----
+// A write that touches two tabs (a bottle opened: voorraad and Geopend) goes in one batchUpdate,
+// which Google applies all or nothing.
+
+const cellData = (v) => ({
+  userEnteredValue: typeof v === "number" ? { numberValue: v } : { stringValue: String(v ?? "") },
+});
+
+// Sets one cell. `row` is 1-based, `col` 0-based. Strings stay text, like RAW.
+export function setCellRequest(sheetId, row, col, value) {
+  return {
+    updateCells: {
+      range: { sheetId, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: col, endColumnIndex: col + 1 },
+      rows: [{ values: [cellData(value)] }],
+      fields: "userEnteredValue",
+    },
+  };
+}
+
+// Adds a row under the last row with data.
+export function appendRowRequest(sheetId, values) {
+  return { appendCells: { sheetId, rows: [{ values: values.map(cellData) }], fields: "userEnteredValue" } };
+}
+
+// Removes a row; the rows below move up.
+export function deleteRowRequest(sheetId, row) {
+  return { deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: row - 1, endIndex: row } } };
+}
+
+// Sets one field of a wine in Wijnen, in the sheet's own format (Dutch type word, lists with "; ").
+// Null when the sheet has no column for it.
+export function wineCellRequest(sheetId, header, row, key, value) {
+  const col = WINE_COLUMNS.find((c) => c.key === key);
+  const i = col ? header.findIndex((h) => String(h ?? "").trim().toLowerCase() === col.header) : -1;
+  return i === -1 ? null : setCellRequest(sheetId, row, i, formatCell(value, col.kind));
+}
+
+// Sets the cells of an existing record (Scores or Geopend) that have a column, by header.
+export function recordCellRequests(sheetId, header, row, record, columns) {
+  const index = columnIndex(header);
+  return Object.entries(record)
+    .filter(([key]) => columns[key] && index.has(columns[key]))
+    .map(([key, value]) => setCellRequest(sheetId, row, index.get(columns[key]), value ?? ""));
+}

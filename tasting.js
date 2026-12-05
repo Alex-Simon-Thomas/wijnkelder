@@ -1,0 +1,162 @@
+// Scores, Fles open and Gedronken: who rated what, which bottles were opened, and the plans for
+// the writes that change them. Pure functions only, so Node's test runner can check them.
+import {
+  TABS, SCORE_COLUMNS, OPENED_COLUMNS, recordToRow, recordCellRequests,
+  appendRowRequest, deleteRowRequest, wineCellRequest, settingsFromRows,
+  rowsToWines, scoresFromRows, openedFromRows,
+} from "./sheets.js";
+import { normalize, wineTitle } from "./cellar.js";
+
+const sameEmail = (a, b) => Boolean(a) && Boolean(b) && a.toLowerCase() === b.toLowerCase();
+
+// ---- People ----
+
+// First names live in Instellingen as "naam <email>" rows, written by each person's own phone,
+// so the partner's name shows on your phone too.
+export const NAME_PREFIX = "naam ";
+export const nameKey = (email) => `${NAME_PREFIX}${email.toLowerCase()}`;
+
+export function peopleFromSettings(settings) {
+  const people = new Map();
+  for (const [key, value] of Object.entries(settings ?? {})) {
+    if (key.toLowerCase().startsWith(NAME_PREFIX) && String(value).trim()) {
+      people.set(key.slice(NAME_PREFIX.length).trim().toLowerCase(), String(value).trim());
+    }
+  }
+  return people;
+}
+
+// A person's first name: the one they signed in with, else a guess from their email ("sanne.devries@" → "Sanne").
+export function firstName(email, people) {
+  if (!email) return "Iemand";
+  const known = people?.get(email.toLowerCase());
+  if (known) return known;
+  const word = email.split("@")[0].split(/[._+\-\d]/).find(Boolean) ?? email;
+  return word[0].toUpperCase() + word.slice(1).toLowerCase();
+}
+
+// The kelder's tabs, read in one call, as the app uses them. `valuesByTab` maps a tab's title to
+// its values (header first); a tab that wasn't read is simply empty.
+export function cellarFromValues(valuesByTab, sheetIds = {}) {
+  const tab = (title) => valuesByTab[title] ?? [];
+  const settings = settingsFromRows(tab(TABS.settings));
+  return {
+    sheetIds,
+    header: tab(TABS.wines)[0] ?? [],
+    wines: rowsToWines(tab(TABS.wines)),
+    scoreHeader: tab(TABS.scores)[0] ?? [],
+    scores: scoresFromRows(tab(TABS.scores)),
+    openedHeader: tab(TABS.opened)[0] ?? [],
+    opened: openedFromRows(tab(TABS.opened)),
+    settings,
+    people: peopleFromSettings(settings),
+  };
+}
+
+// ---- Scores ----
+
+// A wine's scores with stars, yours first, then by first name.
+export function scoresFor(scores, wineId, { me, people } = {}) {
+  return scores
+    .filter((s) => s.wineId === wineId && s.stars)
+    .sort((a, b) => (sameEmail(b.person, me) - sameEmail(a.person, me))
+      || firstName(a.person, people).localeCompare(firstName(b.person, people), "nl"));
+}
+
+export function ownScore(scores, wineId, me) {
+  return scores.find((s) => s.wineId === wineId && sameEmail(s.person, me)) ?? null;
+}
+
+// The requests that save your score: your own row is overwritten, or a new row added.
+// Nobody else's row is touched. Also adds your first name to Instellingen if it isn't there yet.
+export function saveScoreRequests(fresh, { wineId, me, myName, stars, note, date }) {
+  if (!(Number.isInteger(stars) && stars >= 1 && stars <= 5)) throw new Error("Stars must be 1 to 5");
+  const record = { wineId, person: me.toLowerCase(), stars, note: note?.trim() ?? "", date };
+  const sheetId = fresh.sheetIds[TABS.scores];
+  const mine = ownScore(fresh.scores, wineId, me);
+  const requests = mine
+    ? recordCellRequests(sheetId, fresh.scoreHeader, mine.row, { stars, note: record.note, date }, SCORE_COLUMNS)
+    : appendRequests(sheetId, fresh.scoreHeader, recordToRow(record, SCORE_COLUMNS, fresh.scoreHeader), SCORE_COLUMNS);
+  if (myName && !fresh.people.has(me.toLowerCase())) {
+    requests.push(appendRowRequest(fresh.sheetIds[TABS.settings], [nameKey(me), myName]));
+  }
+  return requests;
+}
+
+// An append, with the header row put back first if the tab was emptied by hand.
+function appendRequests(sheetId, header, values, columns) {
+  return header?.length
+    ? [appendRowRequest(sheetId, values)]
+    : [appendRowRequest(sheetId, Object.values(columns)), appendRowRequest(sheetId, values)];
+}
+
+// ---- Fles open and undo ----
+
+// Fles open, planned on a fresh read: voorraad −1 and a row in Geopend, in one batch.
+// Null when the wine is gone or has no bottles left (the other phone opened the last one).
+export function openBottlePlan(fresh, { wineId, me, date }) {
+  const wine = fresh.wines.find((w) => w.id === wineId);
+  if (!wine || wine.stock <= 0) return null;
+  const stock = wine.stock - 1;
+  const record = { wineId, date, person: me.toLowerCase() };
+  return {
+    stock,
+    opened: record,
+    requests: [
+      wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "stock", stock),
+      ...appendRequests(fresh.sheetIds[TABS.opened], fresh.openedHeader,
+        recordToRow(record, OPENED_COLUMNS, fresh.openedHeader), OPENED_COLUMNS),
+    ].filter(Boolean),
+  };
+}
+
+// Undo, planned on a fresh read: voorraad +1 and the Geopend row removed (the last one that
+// matches, in case the same person opened two bottles of it today). Null when the wine is gone.
+export function undoOpenPlan(fresh, opened) {
+  const wine = fresh.wines.find((w) => w.id === opened.wineId);
+  if (!wine) return null;
+  const stock = wine.stock + 1;
+  const row = fresh.opened
+    .filter((o) => o.wineId === opened.wineId && o.date === opened.date && sameEmail(o.person, opened.person))
+    .at(-1)?.row;
+  return {
+    stock,
+    requests: [
+      wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "stock", stock),
+      ...(row ? [deleteRowRequest(fresh.sheetIds[TABS.opened], row)] : []),
+    ].filter(Boolean),
+  };
+}
+
+// +1 fles, planned on a fresh read. Null when the wine is gone.
+export function addBottlePlan(fresh, wineId) {
+  const wine = fresh.wines.find((w) => w.id === wineId);
+  if (!wine) return null;
+  const stock = Math.max(wine.stock, 0) + 1;
+  const requests = [wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "stock", stock)];
+  if (wine.idIsNew) requests.push(wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, wine.row, "id", wine.id));
+  return { stock, wine, requests: requests.filter(Boolean) };
+}
+
+// ---- Gedronken ----
+
+// The dates a wine's bottles were opened, newest first, with who opened them.
+export function openedFor(opened, wineId) {
+  return opened
+    .filter((o) => o.wineId === wineId && o.date)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.row - a.row);
+}
+
+// Gedronken: wines at voorraad 0, the most recently opened first. A wine with no Geopend rows
+// (its voorraad was set to 0 in the sheet) goes by the date it was added, then by title.
+export function finishedWines(wines, opened) {
+  const last = new Map();
+  for (const o of opened) {
+    if (o.date && !(last.get(o.wineId) >= o.date)) last.set(o.wineId, o.date);
+  }
+  const when = (w) => last.get(w.id) ?? w.added ?? "";
+  return wines
+    .filter((w) => (w.stock ?? 0) <= 0)
+    .sort((a, b) => when(b).localeCompare(when(a))
+      || normalize(wineTitle(a)).localeCompare(normalize(wineTitle(b)), "nl"));
+}

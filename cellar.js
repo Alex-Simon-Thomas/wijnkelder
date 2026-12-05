@@ -82,3 +82,8 @@ export function findDuplicate(wines, wine) {
   const target = key(wine);
   return wines.find((w) => w.id !== wine.id && key(w) === target) ?? null;
 }
+
+// "Zoek op Google": a Google search for the producer, name and vintage.
+export function googleSearchUrl(wine) {
+  return `https://www.google.com/search?q=${encodeURIComponent(wineTitle(wine))}`;
+}
