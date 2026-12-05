@@ -1,7 +1,7 @@
 // The Toevoegen form: typed text to a wine, with Dutch errors.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wineFromForm, formFromWine, FORM_FIELDS } from "../wine-form.js";
+import { wineFromForm, FORM_FIELDS } from "../wine-form.js";
 import { WINE_COLUMNS } from "../sheets.js";
 
 const YEAR = 2026;
@@ -65,12 +65,4 @@ test("a vintage after next year is refused, next year is fine", () => {
 test("a price takes a comma or a point, rounded to cents", () => {
   assert.equal(wineFromForm({ name: "X", wineType: "red", price: "12.5" }, { year: YEAR }).wine.price, 12.5);
   assert.equal(wineFromForm({ name: "X", wineType: "red", price: "9,999" }, { year: YEAR }).wine.price, 10);
-});
-
-test("a wine fills the form back in, and reads the same again", () => {
-  const { wine } = wineFromForm(typed, { year: YEAR });
-  const fields = formFromWine(wine);
-  assert.equal(fields.price, "14,99");
-  assert.equal(fields.grapes, "tempranillo, graciano");
-  assert.deepEqual(wineFromForm(fields, { year: YEAR }).wine, wine);
 });

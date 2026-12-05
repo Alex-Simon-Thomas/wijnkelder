@@ -3,8 +3,8 @@ import {
   loadGis, signIn, getAccount, createCellar, readCellar, readWines, appendWine, updateWineCells, sheetUrl, AppError,
 } from "./google.js";
 import { createSession } from "./session.js";
-import { newWineId, HEADERS, TABS, WINE_TYPES } from "./sheets.js";
-import { CHIPS, visibleWines, cellarSummary, windowState, wineTitle, findDuplicate, inStock } from "./cellar.js";
+import { newWineId, cellRange, WINE_TYPES } from "./sheets.js";
+import { CHIPS, typeLabel, visibleWines, cellarSummary, windowState, wineTitle, findDuplicate, inStock } from "./cellar.js";
 import { wineFromForm } from "./wine-form.js";
 
 // Registers the service worker so the app opens with no signal.
@@ -68,18 +68,22 @@ function showBusy(text) {
 
 // ---- Bottom navigation ----
 
+// Code names from the glossary: cellar (Kelder), wineAdvice (Wat eten we), add (Toevoegen), finished (Gedronken).
 const NAV_ICONS = {
-  kelder: `<path d="M4 10l8-6 8 6v10H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="15" r="1.6" fill="currentColor"/><circle cx="15" cy="15" r="1.6" fill="currentColor"/>`,
-  eten: `<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 0-3 3-3 6s1 4 3 4v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`,
-  toevoegen: `<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`,
-  gedronken: `<path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
+  cellar: `<path d="M4 10l8-6 8 6v10H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="15" r="1.6" fill="currentColor"/><circle cx="15" cy="15" r="1.6" fill="currentColor"/>`,
+  wineAdvice: `<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 0-3 3-3 6s1 4 3 4v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`,
+  add: `<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`,
+  finished: `<path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
 };
 const NAV = [
-  ["kelder", "Kelder"],
-  ["eten", "Wat eten we"],
-  ["toevoegen", "Toevoegen"],
-  ["gedronken", "Gedronken"],
+  ["cellar", "Kelder"],
+  ["wineAdvice", "Wat eten we"],
+  ["add", "Toevoegen"],
+  ["finished", "Gedronken"],
 ];
+
+// Actions that only change the screen. They never wait on Google, so they are never locked.
+const SCREEN_ACTIONS = new Set(["chip", "settings", "back", ...NAV.map(([key]) => `nav-${key}`)]);
 
 function nav(current) {
   return `<nav class="nav" aria-label="Menu">${NAV.map(([key, label]) => `
@@ -97,11 +101,14 @@ function bottleIcon(wineType, width = 20, height = 54) {
 
 // ---- Kelder ----
 
+// The drinkvenster on a card: its years, and whether it is nu drinken.
 function windowText(wine) {
+  const { drinkFrom: from, drinkTo: to } = wine;
+  const years = from != null && to != null ? `${from}–${to}` : from != null ? `vanaf ${from}` : `tot ${to}`;
   switch (windowState(wine, thisYear())) {
-    case "now": return "nu drinken";
-    case "early": return `vanaf ${wine.drinkFrom}`;
-    case "late": return "drinkvenster voorbij";
+    case "now": return to != null ? `nu drinken, tot ${to}` : "nu drinken";
+    case "early": return years;
+    case "late": return `${years}, voorbij`;
     default: return "";
   }
 }
@@ -122,7 +129,7 @@ function listHtml() {
     return `${top}<section class="card empty">${bottleIcon("red", 30, 80)}
       <div><h2 tabindex="-1">${finished ? "Alle flessen zijn op" : "Je kelder is nog leeg"}</h2>
       <p>${finished ? "Voeg een nieuwe wijn toe, of vul een gedronken wijn aan." : "Voeg je eerste wijn toe en houd zo bij hoeveel flessen je hebt."}</p>
-      <button class="btn primary" data-action="nav-toevoegen">${finished ? "Wijn toevoegen" : "Eerste wijn toevoegen"}</button></div>
+      <button class="btn primary" data-action="nav-add">${finished ? "Wijn toevoegen" : "Eerste wijn toevoegen"}</button></div>
     </section>`;
   }
   const wines = visibleWines(cellar.wines, { ...view, year: thisYear() });
@@ -141,14 +148,14 @@ function chipsHtml() {
 }
 
 function showKelder() {
-  const { bottles: n, atBest } = cellarSummary(cellar.wines, thisYear());
+  const { bottles: n, drinkNow } = cellarSummary(cellar.wines, thisYear());
   const tools = cellar.wines.some(inStock)
     ? `<input class="search" id="search" type="search" placeholder="Zoek wijn of gerecht…" aria-label="Zoek in je kelder"
         autocomplete="off" value="${esc(view.query)}">
       <div class="chips" role="group" aria-label="Filter">${chipsHtml()}</div>`
     : "";
-  show(`${header(`${bottles(n)} · ${atBest} nu op hun best`, { settings: true })}
-    ${tools}<div id="list">${listHtml()}</div>${nav("kelder")}`);
+  show(`${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true })}
+    ${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
 }
 
 // Search and chips redraw only the list, so the keyboard stays open while typing.
@@ -173,9 +180,9 @@ function field(key, label, values, errors, { kind = "text", inputmode, placehold
 function typePicker(values, errors) {
   const err = errors.wineType;
   return `<fieldset class="field types"${err ? ` aria-describedby="e-wineType"` : ""}><legend>Type</legend><div class="type-options">
-    ${Object.entries(WINE_TYPES).map(([code, dutch]) => `<label class="type-option">
+    ${Object.keys(WINE_TYPES).map((code) => `<label class="type-option">
       <input type="radio" name="wineType" value="${code}"${values.wineType === code ? " checked" : ""}>
-      ${bottleIcon(code, 14, 38)}<span>${esc(dutch[0].toUpperCase() + dutch.slice(1))}</span></label>`).join("")}
+      ${bottleIcon(code, 14, 38)}<span>${esc(typeLabel(code))}</span></label>`).join("")}
     </div>${err ? `<p class="field-error" id="e-wineType">${esc(err)}</p>` : ""}</fieldset>`;
 }
 
@@ -201,7 +208,7 @@ function showAdd(values = draft ?? { stock: "1" }, errors = {}) {
       ${f("pairings", "Gerechten", { placeholder: "lamsbout, chorizo" })}
       <button class="btn primary" type="submit">Opslaan</button>
     </form>
-    ${nav("toevoegen")}`);
+    ${nav("add")}`);
   if (count) app.querySelector("[aria-invalid], .types[aria-describedby] input")?.focus();
 }
 
@@ -220,10 +227,10 @@ function showDuplicate(wine, existing) {
       <button class="btn primary" data-action="dup-add">${bottles(wine.stock)} erbij doen</button>
       <button class="btn" data-action="dup-new">Toch als aparte wijn opslaan</button>
     </section>
-    <p class="links"><button class="link" data-action="nav-toevoegen">Terug naar het formulier</button></p>`);
+    <p class="links"><button class="link" data-action="nav-add">Terug naar het formulier</button></p>`);
 }
 
-// Tickets 05 and 07 fill these in.
+// Wat eten we and Gedronken come in later releases.
 function showSoon(key, title, text) {
   show(`${header()}<section class="card"><h2 tabindex="-1">${title}</h2><p>${text}</p>
     <p class="muted small">Komt in een volgende update.</p></section>${nav(key)}`);
@@ -274,7 +281,7 @@ function showError(err, retry) {
   const signedIn = Boolean(session.account());
   const retryLabel = ["cancelled", "popup-blocked", "no-drive-access", "expired"].includes(code) ? "Opnieuw inloggen" : "Opnieuw proberen";
   const below = cellar
-    ? `<p class="links"><button class="link" data-action="nav-kelder">Terug naar de kelder</button></p>`
+    ? `<p class="links"><button class="link" data-action="nav-cellar">Terug naar de kelder</button></p>`
     : signedIn ? `<p class="links"><button class="link" data-action="sign-out">Afmelden</button></p>` : LEGAL;
   show(`${header()}
     <section class="card error" role="alert">
@@ -302,10 +309,10 @@ async function tokenFromTap() {
 }
 
 // Rows typed into the sheet by hand got an id on reading; write it back so it stays the same.
-// Best effort: if it fails, the next read tries again.
+// Best effort: if it fails, the next read tries again. Without an id column there's nowhere to keep it.
 async function keepIds(token) {
   const fresh = cellar.wines.filter((w) => w.idIsNew);
-  if (!fresh.length) return;
+  if (!fresh.length || !cellRange(cellar.header, "id", 2)) return;
   try {
     await updateWineCells(token, session.cellarId(), cellar.header, fresh.map((w) => ({ row: w.row, key: "id", value: w.id })));
     fresh.forEach((w) => delete w.idIsNew);
@@ -330,8 +337,10 @@ async function openCellar(token = session.token()) {
   }
 }
 
-// After a write: read the kelder again, show the whole list, and say what changed.
-async function reloadKelder(token, message) {
+// After a write: forget the typed wine, read the kelder again, show the whole list and say what changed.
+async function saved(token, message) {
+  draft = null;
+  pending = null;
   cellar = await readCellar(token, session.cellarId());
   await keepIds(token);
   view = { query: "", chip: "all" };
@@ -339,68 +348,54 @@ async function reloadKelder(token, message) {
   showKelder();
 }
 
-// A write that failed: an expired token needs a tap for Google's popup, so the retry button does it.
-function writeFailed(err, retry) {
-  if (err.code === "expired") session.tokenExpired();
-  showError(err, retry);
+// Every write: a token first (from the tap, so Google's popup may open), then a fresh read of the
+// Wijnen tab just before writing (ADR 0001). A failure offers `retry`; an expired token asks for a tap.
+async function write(busyText, retry, task) {
+  try {
+    const token = await tokenFromTap();
+    showBusy(busyText);
+    await task(token, await readWines(token, session.cellarId()));
+  } catch (err) {
+    if (err.code === "expired") session.tokenExpired();
+    showError(err, retry);
+  }
 }
 
 async function addWine(token, cols, wine) {
   const row = { ...wine, id: newWineId(), added: today() };
-  await appendWine(token, session.cellarId(), cols.length ? cols : HEADERS[TABS.wines], row);
-  draft = null;
-  pending = null;
-  await reloadKelder(token, `${wineTitle(row)} staat in je kelder.`);
+  await appendWine(token, session.cellarId(), cols, row);
+  await saved(token, `${wineTitle(row)} staat in je kelder.`);
 }
 
-// Saves the form. The sheet is read again first, so the duplicate check sees the other phone's wines.
-async function saveWine(values) {
+// Saves the form. The fresh read lets the duplicate check see the other phone's wines too.
+function saveWine(values) {
   draft = values;
   const { wine, errors } = wineFromForm(values, { year: thisYear() });
   if (Object.keys(errors).length) return showAdd(values, errors);
-  try {
-    const token = await tokenFromTap(); // first, while the tap still allows a popup
-    showBusy("De wijn wordt opgeslagen…");
-    const { header: cols, wines } = await readWines(token, session.cellarId());
+  return write("De wijn wordt opgeslagen…", () => saveWine(values), async (token, { header: cols, wines }) => {
     const existing = findDuplicate(wines, wine);
     if (existing) return showDuplicate(wine, existing);
     await addWine(token, cols, wine);
-  } catch (err) {
-    writeFailed(err, () => saveWine(values));
-  }
+  });
 }
 
-// Adds the new bottles to the wine already there, found again in a fresh read just before the write.
-async function addToExisting() {
+// Adds the new bottles to the wine already there, found again in the fresh read.
+function addToExisting() {
   const { wine } = pending;
-  try {
-    const token = await tokenFromTap();
-    showBusy("De flessen worden toegevoegd…");
-    const { header: cols, wines } = await readWines(token, session.cellarId());
+  return write("De flessen worden toegevoegd…", addToExisting, async (token, { header: cols, wines }) => {
     const existing = findDuplicate(wines, wine);
-    if (!existing) return await addWine(token, cols, wine); // removed meanwhile: save it as new
+    if (!existing) return addWine(token, cols, wine); // removed meanwhile: save it as new
     const total = existing.stock + wine.stock;
     const changes = [{ row: existing.row, key: "stock", value: total }];
     if (existing.idIsNew) changes.push({ row: existing.row, key: "id", value: existing.id });
     await updateWineCells(token, session.cellarId(), cols, changes);
-    draft = null;
-    pending = null;
-    await reloadKelder(token, `${wineTitle(existing)}: nu ${bottles(total)}.`);
-  } catch (err) {
-    writeFailed(err, addToExisting);
-  }
+    await saved(token, `${wineTitle(existing)}: nu ${bottles(total)}.`);
+  });
 }
 
-async function addAsSeparate() {
+function addAsSeparate() {
   const { wine } = pending;
-  try {
-    const token = await tokenFromTap();
-    showBusy("De wijn wordt opgeslagen…");
-    const { header: cols } = await readWines(token, session.cellarId());
-    await addWine(token, cols, wine);
-  } catch (err) {
-    writeFailed(err, addAsSeparate);
-  }
+  return write("De wijn wordt opgeslagen…", addAsSeparate, (token, { header: cols }) => addWine(token, cols, wine));
 }
 
 async function newCellar() {
@@ -448,10 +443,10 @@ const actions = {
     view.chip = button.dataset.chip;
     refreshList();
   },
-  "nav-kelder": () => (cellar ? showKelder() : start()),
-  "nav-toevoegen": () => showAdd(),
-  "nav-eten": () => showSoon("eten", "Wat eten we", "Typ een gerecht en krijg wijnadvies uit je eigen kelder."),
-  "nav-gedronken": () => showSoon("gedronken", "Gedronken", "Hier komen de wijnen waarvan alle flessen op zijn, met jullie scores."),
+  "nav-cellar": () => (cellar ? showKelder() : start()),
+  "nav-add": () => showAdd(),
+  "nav-wineAdvice": () => showSoon("wineAdvice", "Wat eten we", "Typ een gerecht en krijg wijnadvies uit je eigen kelder."),
+  "nav-finished": () => showSoon("finished", "Gedronken", "Hier komen de wijnen waarvan alle flessen op zijn, met jullie scores."),
   "dup-add": addToExisting,
   "dup-new": addAsSeparate,
   "sign-out": () => {
@@ -467,9 +462,12 @@ const actions = {
 const SIGN_IN = new Set(["sign-in", "reconnect", "retry"]);
 let busy = false;
 
-// One tap at a time: no second kelder or second wine from a double tap.
+// One tap at a time: no second kelder or second wine from a double tap. Screen changes are never
+// locked, and without a token a waiting tap is stuck at Google's popup, so a new one may start over
+// (its sign-in replaces the old popup) instead of leaving the app dead.
 async function run(name, button, task) {
-  if (busy && !SIGN_IN.has(name)) return;
+  if (SCREEN_ACTIONS.has(name)) return task();
+  if (busy && !SIGN_IN.has(name) && session.token()) return;
   busy = true;
   button.disabled = true;
   try {

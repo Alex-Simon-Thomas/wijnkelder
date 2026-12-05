@@ -149,15 +149,12 @@ export function columnLetter(index) {
   return letters;
 }
 
-// The A1 range of one wine field's cell, or null if the sheet has no column for it.
+// The A1 range of one wine field's cell, or null if the field or its column is unknown.
 export function cellRange(header, key, row) {
   const col = WINE_COLUMNS.find((c) => c.key === key);
+  if (!col) return null;
   const i = header.findIndex((h) => String(h ?? "").trim().toLowerCase() === col.header);
   return i === -1 ? null : `'${TABS.wines}'!${columnLetter(i)}${row}`;
-}
-
-export function bottleCount(wines) {
-  return wines.reduce((sum, w) => sum + Math.max(0, w.stock ?? 0), 0);
 }
 
 // The body for Sheets' spreadsheets.create: the four tabs, each with a frozen header row,

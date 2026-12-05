@@ -1,14 +1,14 @@
 // The Kelder list: which wines show, search, the filter chips, nu drinken, and duplicates.
 // Pure functions only, so Node's test runner can check them.
+import { WINE_TYPES } from "./sheets.js";
 
-// The chips under the search field, in order. `type` filters on wineType; `drinkNow` on the window.
+// "rosé" to "Rosé": a type's word as a label.
+export const typeLabel = (wineType) => WINE_TYPES[wineType][0].toUpperCase() + WINE_TYPES[wineType].slice(1);
+
+// The chips under the search field, in order: Alles, one per type, Nu drinken.
 export const CHIPS = [
   { key: "all", label: "Alles" },
-  { key: "red", label: "Rood", type: "red" },
-  { key: "white", label: "Wit", type: "white" },
-  { key: "rose", label: "Rosé", type: "rose" },
-  { key: "sparkling", label: "Bubbels", type: "sparkling" },
-  { key: "dessert", label: "Dessert", type: "dessert" },
+  ...Object.keys(WINE_TYPES).map((type) => ({ key: type, label: typeLabel(type), type })),
   { key: "drinkNow", label: "Nu drinken" },
 ];
 
@@ -16,7 +16,7 @@ export const CHIPS = [
 export function normalize(text) {
   return String(text ?? "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();
@@ -66,12 +66,13 @@ export function visibleWines(wines, { query = "", chip = "all", year }) {
     .sort((a, b) => normalize(wineTitle(a)).localeCompare(normalize(wineTitle(b)), "nl"));
 }
 
-// The header's "N flessen · N nu op hun best": bottles in stock, and those of them in their window.
+// The header's "N flessen · N nu op hun best": bottles in stock, and how many of those bottles are
+// nu drinken (counted in bottles, so both numbers read as flessen).
 export function cellarSummary(wines, year) {
   const stocked = wines.filter(inStock);
   const bottles = stocked.reduce((sum, w) => sum + w.stock, 0);
-  const atBest = stocked.filter((w) => isDrinkNow(w, year)).reduce((sum, w) => sum + w.stock, 0);
-  return { bottles, atBest };
+  const drinkNow = stocked.filter((w) => isDrinkNow(w, year)).reduce((sum, w) => sum + w.stock, 0);
+  return { bottles, drinkNow };
 }
 
 // The same wijn is the same producer, name and vintage, ignoring case, accents and spaces.

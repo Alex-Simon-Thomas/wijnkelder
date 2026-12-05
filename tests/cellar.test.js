@@ -93,9 +93,9 @@ test("windowState says early, now or late", () => {
 });
 
 test("the header counts bottles in stock, and those of them nu op hun best", () => {
-  assert.deepEqual(cellarSummary(all, YEAR), { bottles: 7, atBest: 3 });
-  assert.deepEqual(cellarSummary([], YEAR), { bottles: 0, atBest: 0 });
-  assert.deepEqual(cellarSummary([finished], YEAR), { bottles: 0, atBest: 0 });
+  assert.deepEqual(cellarSummary(all, YEAR), { bottles: 7, drinkNow: 3 });
+  assert.deepEqual(cellarSummary([], YEAR), { bottles: 0, drinkNow: 0 });
+  assert.deepEqual(cellarSummary([finished], YEAR), { bottles: 0, drinkNow: 0 });
 });
 
 test("a duplicate is the same producer, name and vintage, ignoring case, accents and spaces", () => {

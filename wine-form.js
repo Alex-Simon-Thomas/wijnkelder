@@ -64,15 +64,3 @@ export function wineFromForm(fields, { year }) {
   }
   return { wine, errors };
 }
-
-// A wine back to form text, so a form can be refilled (after "Terug", and for Bewerken later).
-export function formFromWine(wine) {
-  const fields = {};
-  for (const key of FORM_FIELDS) {
-    const v = wine[key];
-    if (key === "grapes" || key === "pairings") fields[key] = (v ?? []).join(", ");
-    else if (key === "price" && v != null) fields[key] = String(v).replace(".", ",");
-    else fields[key] = v == null ? "" : String(v);
-  }
-  return fields;
-}

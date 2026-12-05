@@ -1,6 +1,6 @@
 // Google sign-in (Google Identity Services, token model) and the Sheets and Drive calls.
 // Browser only. Every failure becomes an AppError with a code the screens know.
-import { newCellarRequest, missingTabs, rowsToWines, wineToRow, cellRange, TABS } from "./sheets.js";
+import { newCellarRequest, missingTabs, rowsToWines, wineToRow, cellRange, HEADERS, TABS } from "./sheets.js";
 
 // Public by design (ADR 0003): browser sign-in has no secret.
 const CLIENT_ID = "285089346931-kg2sol4mbbeg8tdrr2l9bkbcmr2as328.apps.googleusercontent.com";
@@ -125,12 +125,13 @@ export async function readWines(token, cellarId) {
 }
 
 // Adds a wine as a new row under the last one. RAW, so a name starting with "=" stays text.
+// A Wijnen tab emptied by hand gets its header row back first, or the wine would be read as the header.
 export async function appendWine(token, cellarId, header, wine) {
   const id = encodeURIComponent(cellarId);
   const range = encodeURIComponent(`'${TABS.wines}'!A1`);
   await call(`${SHEETS}/${id}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
     method: "POST",
-    body: { values: [wineToRow(wine, header)] },
+    body: { values: header.length ? [wineToRow(wine, header)] : [HEADERS[TABS.wines], wineToRow(wine)] },
   });
 }
 

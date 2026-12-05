@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEADERS, TABS, WINE_COLUMNS, SCHEMA_VERSION, CELLAR_TITLE,
-  wineFromRow, wineToRow, rowsToWines, bottleCount, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, newWineId,
+  wineFromRow, wineToRow, rowsToWines, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, newWineId,
 } from "../sheets.js";
 
 const header = HEADERS[TABS.wines];
@@ -81,6 +81,7 @@ test("cellRange finds a field's column by header, or none", () => {
   assert.equal(cellRange(header, "stock", 2), `'Wijnen'!${columnLetter(header.indexOf("voorraad"))}2`);
   assert.equal(cellRange(["naam", " Voorraad "], "stock", 3), "'Wijnen'!B3");
   assert.equal(cellRange(["naam"], "id", 3), null);
+  assert.equal(cellRange(header, "nonsense", 3), null);
 });
 
 test("a wine without an id is never written", () => {
@@ -109,11 +110,6 @@ test("rowsToWines of an empty or header-only tab is an empty kelder", () => {
 
 test("new wine ids are unique", () => {
   assert.notEqual(newWineId(), newWineId());
-});
-
-test("bottleCount adds up the voorraad", () => {
-  assert.equal(bottleCount([]), 0);
-  assert.equal(bottleCount([{ stock: 3 }, { stock: 0 }, { stock: 2 }]), 5);
 });
 
 test("a new kelder is called Wijnkelder and has the four tabs with header rows", () => {
