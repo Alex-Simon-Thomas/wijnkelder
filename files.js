@@ -19,6 +19,7 @@ self.APP_FILES = [
   "session.js",
   "sheets.js",
   "cellar.js",
+  "drinking-window.js",
   "wine-form.js",
   "tasting.js",
   "offline.js",

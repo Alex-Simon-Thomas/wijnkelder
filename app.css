@@ -69,6 +69,31 @@
   }
 }
 
+/* Drinkvenster bar: nu drinken, nog bewaren, voorbij, and the track behind the window. Kept in a
+   block of their own; the dark values serve all three dark themes and Automatisch when dark. */
+:root,
+[data-theme="light"] {
+  --window-now: #2f7a45;
+  --window-early: #44508a;
+  --window-late: #8f837c;
+  --window-track: color-mix(in srgb, var(--muted) 30%, var(--card));
+}
+[data-theme="warm-dark"],
+[data-theme="charcoal"],
+[data-theme="wine-dark"] {
+  --window-now: #6cc285;
+  --window-early: #97a3ec;
+  --window-late: #8d817c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]),
+  [data-theme="auto"] {
+    --window-now: #6cc285;
+    --window-early: #97a3ec;
+    --window-late: #8d817c;
+  }
+}
+
 * { box-sizing: border-box; }
 
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
@@ -177,6 +202,22 @@ a { color: var(--accent); }
 .wine .where { margin: 1px 0 0; color: var(--muted); font-size: 0.85rem; }
 .wine .foot { color: var(--accent); font-size: 0.8rem; margin-top: 4px; }
 .wine .stars-short { color: var(--muted); font-size: 0.8rem; }
+
+/* The drinkvenster as a bar (drinking-window.js): thin on a card, larger with years on the wine screen. */
+.window-bar { display: block; margin-top: 7px; --window-color: var(--window-now); }
+.window-bar.early { --window-color: var(--window-early); }
+.window-bar.late { --window-color: var(--window-late); }
+.window-bar .track { display: block; position: relative; height: 6px; max-width: 160px; border-radius: 3px; background: var(--window-track); }
+.window-bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--window-color); }
+.window-bar.open-start i { border-radius: 0 3px 3px 0; background: linear-gradient(to right, transparent, var(--window-color) 75%); }
+.window-bar.open-end i { border-radius: 3px 0 0 3px; background: linear-gradient(to left, transparent, var(--window-color) 75%); }
+.window-bar u { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.window-bar.large { margin-top: 12px; }
+.window-bar.large .track { height: 8px; max-width: none; border-radius: 4px; }
+.window-bar.large u { top: -4px; height: 16px; }
+.window-years { display: block; position: relative; height: 1.3em; margin-top: 5px; color: var(--muted); font-size: 0.75rem; }
+.window-years span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.wine-top .txt { flex: 1; }
 .mini {
   flex-shrink: 0; margin-right: 10px; padding: 7px 10px; font: inherit; font-size: 0.8rem; font-weight: 600;
   color: var(--accent); background: var(--accent-soft); border: 0; border-radius: 10px; cursor: pointer; white-space: nowrap;

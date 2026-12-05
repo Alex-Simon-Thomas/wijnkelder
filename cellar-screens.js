@@ -14,6 +14,7 @@ import {
   state, app, session, device, show, takeNotice, endEdit, me, nameOf, people, thisYear, geminiKey,
 } from "./state.js";
 import { LIST, PLACE, listOf } from "./places.js";
+import { drinkingWindowBarHtml } from "./drinking-window.js";
 
 // ---- Offline ----
 
@@ -64,7 +65,8 @@ function wineCard(wine, { from = LIST.cellar, foot, extra = "" } = {}) {
   return `<article class="card wine"><button class="wine-open" data-action="wine" data-id="${esc(wine.id)}" data-from="${from}">
     ${bottleIcon(wine.wineType)}
     <span class="txt"><b>${esc(wineTitle(wine) || "Naamloze wijn")}</b>${where ? `<span class="where">${esc(where)}</span>` : ""}
-    <span class="foot">${esc(footText)}</span>${scores ? `<span class="stars-short">${esc(scores)}</span>` : ""}</span></button>${extra}</article>`;
+    <span class="foot">${esc(footText)}</span>${scores ? `<span class="stars-short">${esc(scores)}</span>` : ""}
+    ${foot == null ? drinkingWindowBarHtml(wine, thisYear()) : ""}</span></button>${extra}</article>`;
 }
 
 // ---- Startkaart ----
@@ -218,6 +220,7 @@ export function showWine(id, from = LIST.cellar) {
         <h2>${esc(title)}</h2>
         ${where ? `<p class="muted">${esc(where)}</p>` : ""}
         <p class="stock">${wine.stock > 0 ? bottles(wine.stock) : "Gedronken, geen flessen meer"}${drinkingWindowLine ? ` · ${esc(drinkingWindowLine)}` : ""}</p>
+        ${drinkingWindowBarHtml(wine, thisYear(), { large: true })}
       </div></section>
     <div class="actions">
       <button class="btn primary" data-action="open-bottle"${wine.stock > 0 ? "" : " disabled"}>Fles open</button>
