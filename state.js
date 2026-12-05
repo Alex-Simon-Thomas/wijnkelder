@@ -8,6 +8,7 @@ import { esc } from "./html.js";
 import { PLACE } from "./places.js";
 import { GEMINI_KEY_SETTING } from "./gemini.js";
 import { DIRECTION } from "./motion.js";
+import { SCREEN, historyStep } from "./history.js";
 
 // The Google token stays in this tab's own storage: gone when the app closes, and out of reach of
 // anything else on this site.
@@ -76,8 +77,11 @@ export function duringTap(direction, task) {
 // tap's direction, so a deeper screen slides in, back slides out, and the nav tabs cross-fade;
 // outside a tap (the screen after a write) it changes at once, and so do busy and errors always. Without View
 // Transitions every screen changes at once, as before. A new screen skips any that is still moving.
+// `screen` (SCREEN in history.js) is the screen's place in the browser history, so the back
+// gesture goes back to it; busy, errors and questions pass none and leave history alone.
 // Returns the ViewTransition, or null, for code that waits on its `finished`.
-export function show(html, direction = tapDirectionNow) {
+export function show(html, direction = tapDirectionNow, screen = null) {
+  recordScreen(screen, direction);
   const id = ++drawId;
   afterDraw ??= []; // what waited for a screen that was skipped waits for this one
   const draw = () => {
@@ -112,6 +116,9 @@ export function show(html, direction = tapDirectionNow) {
   return t;
 }
 
+// A screen with its place in history (SCREEN in history.js), moving in the tap's direction.
+export const showScreen = (screen, html) => show(html, tapDirectionNow, screen);
+
 // Runs `task` once the screen asked for last is drawn: at once when it is, otherwise right after
 // its draw (a view transition draws a frame later). For code that reads or changes the screen
 // after show(). When a newer screen replaces the pending one, the task runs after that one.
@@ -126,6 +133,111 @@ export function skipTransition() {
   if (!transition) return false;
   transition.skipTransition();
   return true;
+}
+
+// ---- History: the back gesture goes back a screen ----
+
+// The app's own stack of history entries (a mirror of the browser's, from the Kelder at depth 0),
+// and the depth of the current one. Each entry's state is `{ wijnkelder: { depth, screen } }`;
+// the URL never changes.
+let historyStack = [{ name: SCREEN.cellar }];
+let historyDepth = 0;
+let restoring = false; // while a screen from history is shown: it never pushes a new entry
+let goingBack = false; // while the app goes back quietly, until the browser says it arrived
+const historyQueue = []; // history changes waiting until it arrived, in order
+
+const entry = () => ({ wijnkelder: { depth: historyDepth, screen: historyStack[historyDepth] } });
+
+// History changes run one after another: going back is asynchronous in the browser, and a push
+// before it arrived would land in the wrong place.
+function inHistoryOrder(change) {
+  if (goingBack) historyQueue.push(change);
+  else change();
+}
+
+function goBackQuietly(steps, then) {
+  historyDepth -= steps;
+  goingBack = true;
+  historyQueue.unshift(then);
+  history.go(-steps);
+}
+
+// Records a shown screen in history: a deeper screen pushes an entry, a tab or a screen after a
+// write takes its place in the stack (history.js decides).
+function recordScreen(screen, direction) {
+  if (!screen) return;
+  const forward = !restoring && direction === DIRECTION.forward;
+  inHistoryOrder(() => {
+    const step = historyStep({ stack: historyStack, depth: historyDepth, screen, forward });
+    if (!step) return;
+    const settle = () => {
+      historyStack = historyStack.slice(0, historyDepth + 1);
+      if (step.push) {
+        historyDepth += 1;
+        historyStack.push(step.push);
+        history.pushState(entry(), "");
+      } else if (step.replace) {
+        historyStack[historyDepth] = step.replace;
+        history.replaceState(entry(), "");
+      }
+    };
+    if (step.back > 0) goBackQuietly(step.back, settle);
+    else settle();
+  });
+}
+
+// The app's start: a reload or relaunch begins at the Kelder, never on a screen from before. The
+// browser keeps the tab's old entries, so it goes back to the bottom one first.
+export function startHistory() {
+  const depth = history.state?.wijnkelder?.depth;
+  historyDepth = Number.isInteger(depth) && depth > 0 ? depth : 0;
+  historyStack = [{ name: SCREEN.cellar }];
+  const root = () => history.replaceState(entry(), "");
+  if (historyDepth > 0) goBackQuietly(historyDepth, root);
+  else root();
+}
+
+// The browser went to another history entry (the back gesture, the back button, or the app going
+// back quietly). Returns `{ screen, direction }` for the page to show, or null when there is
+// nothing to show: the app's own quiet back arrived, or back closed an open dialog instead.
+export function arriveInHistory(event) {
+  if (goingBack) {
+    goingBack = false;
+    while (!goingBack && historyQueue.length) historyQueue.shift()();
+    return null;
+  }
+  const arrived = event.state?.wijnkelder;
+  const depth = Number.isInteger(arrived?.depth) ? arrived.depth : 0;
+  // A dialog (ticket 04's sheet) closes on back, and the screen under it stays, with its entry.
+  const dialog = document.querySelector("dialog[open]");
+  if (dialog && depth < historyDepth) {
+    dialog.close();
+    history.pushState(entry(), "");
+    return null;
+  }
+  // The phone animated the back itself (an iPhone edge swipe): no slide on top of it.
+  const direction = event.hasUAVisualTransition ? DIRECTION.none
+    : depth < historyDepth ? DIRECTION.back : depth > historyDepth ? DIRECTION.forward : DIRECTION.none;
+  historyDepth = depth;
+  historyStack[depth] = arrived?.screen ?? { name: SCREEN.cellar };
+  return { screen: arrived?.screen ?? null, direction };
+}
+
+// Shows the screen from history with the direction of the move; it takes the place of its entry.
+export function duringHistoryMove(direction, task) {
+  restoring = true;
+  try {
+    return duringTap(direction, task);
+  } finally {
+    restoring = false;
+  }
+}
+
+// The on-screen back buttons go back through history, so they and the back gesture never drift
+// apart. Without an entry to go back to (or while the app is going back already) `fallback` draws.
+export function goBack(fallback) {
+  if (historyDepth > 0 && !goingBack) history.back();
+  else fallback();
 }
 
 // The line above a screen after a save; shown once.

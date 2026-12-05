@@ -4,7 +4,8 @@
 import { BAR_KINDS, barKind, cellarBars, filterFromBar, wineTitle } from "./cellar.js";
 import { scoreComparison } from "./tasting.js";
 import { esc, bottles, starText, backHeader } from "./html.js";
-import { state, app, show, me, nameOf, freshView } from "./state.js";
+import { state, app, showScreen, me, nameOf, freshView } from "./state.js";
+import { SCREEN } from "./history.js";
 import { showCellar } from "./cellar-screens.js";
 
 // ---- Je kelder ----
@@ -60,7 +61,7 @@ function scoresHtml() {
 
 // The bars grow in once, when the screen opens; switching between Regio, Druif, … doesn't.
 export function showOverview() {
-  show(`${backHeader("Overzicht")}
+  showScreen({ name: SCREEN.overview }, `${backHeader("Overzicht")}
     <section class="card overview">
       <h2>Je kelder</h2>
       <div class="chips" role="group" aria-label="Tel per">${switchHtml()}</div>

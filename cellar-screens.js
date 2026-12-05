@@ -11,8 +11,9 @@ import {
   esc, bottles, dateLabel, starText, priceText, drinkingWindowText, header, backHeader, nav, bottleIcon, fieldRow, textBlock,
 } from "./html.js";
 import {
-  state, app, session, device, show, takeNotice, endEdit, me, nameOf, people, thisYear, geminiKey,
+  state, app, session, device, showScreen, takeNotice, endEdit, me, nameOf, people, thisYear, geminiKey,
 } from "./state.js";
+import { SCREEN } from "./history.js";
 import { LIST, PLACE, listOf } from "./places.js";
 import { drinkingWindowBarHtml } from "./drinking-window.js";
 
@@ -157,7 +158,7 @@ export function showCellar() {
       <div class="chips" role="group" aria-label="Filter">${chipsHtml()}</div>`
     : "";
   const steps = cellar.wines.length ? startCardSteps() : null;
-  show(`${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true, overview: true })}
+  showScreen({ name: SCREEN.cellar }, `${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true, overview: true })}
     ${offlineLine()}${installHint()}${steps ? startCardHtml(steps, { full: false }) : ""}${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
 }
 
@@ -216,7 +217,7 @@ export function showWine(id, from = LIST.cellar) {
   const pairings = wine.pairings.length
     ? `<ul class="tags">${wine.pairings.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : `<p class="muted">—</p>`;
   const drinkingWindowYears = [wine.drinkFrom, wine.drinkTo].some((y) => y != null) ? `${wine.drinkFrom ?? "…"}–${wine.drinkTo ?? "…"}` : null;
-  show(`${backHeader(from === LIST.finished ? "Gedronken" : "Wijn")}
+  showScreen({ name: SCREEN.wine, id, from }, `${backHeader(from === LIST.finished ? "Gedronken" : "Wijn")}
     ${offlineLine()}${top}
     <section class="card wine-top">${bottleIcon(wine.wineType, 30, 80)}
       <div class="txt">${wine.producer && wine.name ? `<p class="muted">${esc(wine.producer)}</p>` : ""}
@@ -267,7 +268,7 @@ export function showFinished() {
       extra: `<button class="mini" data-action="add-one" data-id="${esc(wine.id)}" aria-label="+1 fles: ${esc(wineTitle(wine))}">+1 fles</button>`,
     });
   }).join("");
-  show(`${header(wines.length === 1 ? "1 wijn gedronken" : `${wines.length} wijnen gedronken`, { settings: true })}
+  showScreen({ name: SCREEN.finished }, `${header(wines.length === 1 ? "1 wijn gedronken" : `${wines.length} wijnen gedronken`, { settings: true })}
     ${offlineLine()}<h2 tabindex="-1">Gedronken</h2>
     ${top}
     ${cards || `<section class="card"><p>Nog niets gedronken. Wijnen waarvan alle flessen op zijn, komen hier met jullie scores.</p></section>`}

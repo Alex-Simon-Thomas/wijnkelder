@@ -2,7 +2,8 @@
 // the wine is already in the kelder.
 import { wineTitle } from "./cellar.js";
 import { esc, bottles, header, backHeader, nav, field, typePicker } from "./html.js";
-import { state, app, show, whenDrawn, thisYear } from "./state.js";
+import { state, app, show, showScreen, whenDrawn, thisYear } from "./state.js";
+import { SCREEN } from "./history.js";
 import { KEY_FROM } from "./places.js";
 
 const ENRICH_WAITING = "Gemini vult de wijn aan, dat kan even duren…";
@@ -38,7 +39,8 @@ export function showAdd(values = state.draft ?? { stock: "1" }, errors = {}) {
       <p class="muted small" id="enrich-status" role="status"></p>
     </form>
     ${takeEnrichNote()}`;
-  show(`${top}
+  const screen = editing ? { name: SCREEN.edit, id: editing.id, from: state.place.from } : { name: SCREEN.add };
+  showScreen(screen, `${top}
     ${count ? `<p class="card error" role="alert">Kijk nog even naar ${count === 1 ? "het veld met een melding" : "de velden met een melding"}.</p>` : ""}
     <form id="wine-form" class="form" novalidate>
       ${f("producer", "Producent", { placeholder: "Marqués de Riscal" })}

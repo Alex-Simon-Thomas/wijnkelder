@@ -5,14 +5,18 @@ import { keyHint, GEMINI_KEY_PAGE } from "./gemini.js";
 import { THEMES } from "./device.js";
 import { MESSAGES, PICK_MESSAGES, retryLabel } from "./errors.js";
 import { esc, header, backHeader, nav, problemCard, LEGAL } from "./html.js";
-import { state, app, session, device, show, whenDrawn, takeNotice, geminiKey } from "./state.js";
+import { state, app, session, device, show, showScreen, whenDrawn, takeNotice, geminiKey } from "./state.js";
+import { SCREEN } from "./history.js";
+
+// Sign-in and the choice of kelder are outside the kelder: history starts over there.
+const START = { name: SCREEN.start };
 import { showCellar } from "./cellar-screens.js";
 import { showAdd } from "./add-screen.js";
 import { KEY_FROM } from "./places.js";
 import { DIRECTION } from "./motion.js";
 
 export function showSignIn() {
-  show(`${header()}
+  showScreen(START, `${header()}
     <p class="lead">Jullie wijnen, voorraad, scores en wijnadvies bij een gerecht, samen op je eigen telefoon.</p>
     <button class="btn primary" data-action="sign-in">Inloggen met Google</button>
     <p class="muted">Je kelder staat in je eigen Google Drive. De app ziet alleen de sheets die hij zelf maakt of die jij kiest.</p>
@@ -24,7 +28,7 @@ export function showSignIn() {
 export function showChoose(problem = "") {
   const name = session.account()?.firstName;
   loadPicker().catch(() => {}); // ready before the tap; the tap retries if this failed
-  show(`${header()}
+  showScreen(START, `${header()}
     ${problem
       ? `${problemCard(problem, "Opnieuw proberen")}<p>Of kies een andere kelder:</p>`
       : `<h2 tabindex="-1">${name ? `Hoi ${esc(name)}` : "Welkom"}</h2>
@@ -36,7 +40,7 @@ export function showChoose(problem = "") {
 
 // The sheet picked in the file picker can't be the kelder: pick another, or go back.
 export function showPickProblem(code) {
-  show(`${header()}
+  showScreen(START, `${header()}
     ${problemCard(`${PICK_MESSAGES[code]} Kies de sheet die je partner met je deelde.`, "Andere sheet kiezen", { primary: true })}
     <p class="links"><button class="link" data-action="choose">Terug</button></p>`);
 }
@@ -48,7 +52,7 @@ export function showBusy(text) {
 // The kelder is known but the Google token ran out: one tap renews it (a popup needs a tap).
 export function showReconnect() {
   const account = session.account();
-  show(`${header("", { settings: true })}
+  showScreen(START, `${header("", { settings: true })}
     <section class="card">
       <h2 tabindex="-1">Welkom terug</h2>
       <p>Google vraagt om even opnieuw te verbinden.</p>
@@ -58,7 +62,7 @@ export function showReconnect() {
 
 // Wat eten we comes in a later release.
 export function showSoon(key, title, text) {
-  show(`${header()}<section class="card"><h2 tabindex="-1">${title}</h2><p>${text}</p>
+  showScreen({ name: key }, `${header()}<section class="card"><h2 tabindex="-1">${title}</h2><p>${text}</p>
     <p class="muted small">Komt in een volgende update.</p></section>${nav(key)}`);
 }
 
@@ -79,7 +83,7 @@ export function showSettings({ focusShare = false } = {}) {
   const account = session.account();
   const id = session.cellarId();
   const theme = device.theme();
-  show(`${backHeader("Instellingen")}
+  showScreen({ name: SCREEN.settings }, `${backHeader("Instellingen")}
     ${takeNotice()}
     <section class="card rows">
       <div><span class="muted small">Ingelogd als</span><b>${esc(account.name)}</b><span class="muted">${esc(account.email)}</span></div>
@@ -104,7 +108,7 @@ export function showSettings({ focusShare = false } = {}) {
 // `from` (KEY_FROM) is where it goes back to.
 export function showKeySetup({ from = KEY_FROM.newCellar, error = "" } = {}) {
   const replacing = Boolean(geminiKey());
-  show(`${header()}
+  showScreen({ name: SCREEN.key, from }, `${header()}
     <h2 tabindex="-1">${replacing ? "Gemini-sleutel vervangen" : "Gemini instellen"}</h2>
     <p>Met een gratis Gemini-sleutel vult de app wijnen voor je aan en geeft hij wijnadvies. Iedereen met wie je de kelder deelt, gebruikt dezelfde sleutel.</p>
     <ol class="steps">

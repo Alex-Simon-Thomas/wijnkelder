@@ -3,7 +3,11 @@
 // opening.js; the changes to it in writes.js; Aanvullen and the Gemini-sleutel in gemini-flow.js.
 import { loadGis } from "./google.js";
 import { applyTheme } from "./device.js";
-import { state, app, session, device, endEdit, endUndo, duringTap, skipTransition, whenDrawn } from "./state.js";
+import {
+  state, app, session, device, endEdit, endUndo, duringTap, skipTransition, whenDrawn,
+  startHistory, arriveInHistory, duringHistoryMove, goBack,
+} from "./state.js";
+import { SCREEN, screenFromHistory } from "./history.js";
 import { tapDirection } from "./motion.js";
 import { showCellar, showFinished, showWine, showList, refreshList, redrawStored } from "./cellar-screens.js";
 import { showAdd, typedOnAdd } from "./add-screen.js";
@@ -43,14 +47,15 @@ const actions = {
   overview: toList(showOverview),
   "overview-by": pickBarKind,
   "overview-bar": pickBar,
-  // Terug from a wine goes to the list it was opened from; from Instellingen, to the Kelder list.
-  back: toList(() => showList(state.place.name === PLACE.wine ? listOf(state.place) : LIST.cellar)),
+  // Terug goes back through history, as the back gesture does. Without an entry (a screen shown
+  // before any other) a wine goes to the list it was opened from; anything else to the Kelder list.
+  back: () => goBack(toList(() => showList(state.place.name === PLACE.wine ? listOf(state.place) : LIST.cellar))),
   wine: (button) => {
     state.scoreDraft = null;
     endUndo();
     showWine(button.dataset.id, button.dataset.from);
   },
-  "wine-back": leaveEdit,
+  "wine-back": () => goBack(leaveEdit),
   edit: startEdit,
   star: pickStar,
   "open-bottle": openBottle,
@@ -87,7 +92,7 @@ const actions = {
     whenDrawn(() => app.querySelector("#list .wine-open")?.focus({ preventScroll: true }));
   },
   "key-skip": () => showCellar(),
-  "key-cancel": (button) => leaveKeySetup(button.dataset.from),
+  "key-cancel": (button) => goBack(() => leaveKeySetup(button.dataset.from)),
   "dup-add": addToExisting,
   "dup-new": addAsSeparate,
   "sign-out": signOut,
@@ -157,5 +162,42 @@ fetch("icons/bottles.svg")
 window.addEventListener("online", () => backOnline());
 window.addEventListener("offline", () => redrawStored());
 
+// ---- The back gesture ----
+
+// The screen a history entry stands for (history.js says which, or what takes its place).
+function showFromHistory(screen) {
+  switch (screen.name) {
+    case SCREEN.start: return start();
+    case SCREEN.cellar: return showCellar();
+    case SCREEN.finished: return showFinished();
+    case SCREEN.add:
+      endEdit();
+      return showAdd();
+    case SCREEN.wineAdvice: return actions["nav-wineAdvice"]();
+    case SCREEN.wine:
+      // Back from Bewerken leaves it without saving, as Annuleren does: showWine ends it, and a
+      // wine typed on Toevoegen is the draft again.
+      state.scoreDraft = null;
+      return showWine(screen.id, screen.from);
+    case SCREEN.settings: return showSettings();
+    case SCREEN.overview: return showOverview();
+    case SCREEN.key: return showKeySetup({ from: screen.from });
+    default: return showCellar();
+  }
+}
+
+// Back (or forward) through history shows that entry's screen, moving as the on-screen back
+// button does.
+window.addEventListener("popstate", (event) => {
+  const arrived = arriveInHistory(event);
+  if (!arrived) return;
+  const screen = screenFromHistory(arrived.screen, {
+    hasCellar: Boolean(state.cellar),
+    wineExists: (id) => state.cellar.wines.some((w) => w.id === id),
+  });
+  duringHistoryMove(arrived.direction, () => showFromHistory(screen));
+});
+
+startHistory();
 loadGis().catch(() => {}); // ready before the first tap; a tap retries if this failed
 start();
