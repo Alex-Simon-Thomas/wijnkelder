@@ -82,8 +82,12 @@ test("the marker and the window always fit on the bar", () => {
   }
 });
 
-test("no bar without a drinkvenster", () => {
+test("no bar without a drinkvenster, or with one the form would refuse", () => {
   assert.equal(bar(null, null), null);
+  assert.equal(bar(2030, 2020), null);
+  assert.equal(bar(5, 2030), null);
+  assert.equal(bar(2024, 20300), null);
+  assert.equal(drinkingWindowBarHtml({ drinkFrom: 2030, drinkTo: 2020 }, YEAR), "");
   assert.equal(drinkingWindowBarHtml({ drinkFrom: null, drinkTo: null }, YEAR), "");
 });
 

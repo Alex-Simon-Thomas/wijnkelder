@@ -1,16 +1,19 @@
 // The drinkvenster as a bar: the window from start to end, and a marker for this year.
 // Pure functions only, so Node's test runner can check them.
 import { drinkingWindowState } from "./cellar.js";
+import { isYear } from "./values.js";
 
 // Where the window and this year sit on a wine's own bar, as fractions from 0 (left) to 1 (right),
 // or null without a drinkvenster. Each year is one step: a window covers its last year too, and the
 // marker sits in the middle of this year. The scale runs from a year before the start (or this
 // year, if earlier) to a year after the end (or this year, if later), so the marker always fits.
-// An open side gets an extra year of room, for the bar to fade out in.
+// An open side gets an extra year of room, for the bar to fade out in. A window typed into the sheet
+// by hand that the form would refuse (backwards, or a year out of bounds) gets no bar; its text stays.
 export function drinkingWindowBar(wine, year) {
   const state = drinkingWindowState(wine, year);
   if (!state) return null;
   const { drinkFrom: from, drinkTo: to } = wine;
+  if ([from, to].some((y) => y != null && !isYear(y)) || (from != null && to != null && from > to)) return null;
   const openStart = from == null;
   const openEnd = to == null;
   const low = Math.min(from ?? to, year) - (openStart ? 2 : 1);
