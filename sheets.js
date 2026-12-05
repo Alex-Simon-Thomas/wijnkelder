@@ -17,7 +17,7 @@ export const WINE_COLUMNS = [
   { key: "id", header: "id", kind: "text" },
   { key: "producer", header: "producent", kind: "text" },
   { key: "name", header: "naam", kind: "text" },
-  { key: "vintage", header: "jaargang", kind: "int" },
+  { key: "vintage", header: "jaargang", kind: "vintage" },
   { key: "wineType", header: "type", kind: "wineType" },
   { key: "grapes", header: "druiven", kind: "list" },
   { key: "country", header: "land", kind: "text" },
@@ -67,6 +67,10 @@ function parseCell(value, kind) {
     const n = typeof value === "number" ? value : Number(String(value).trim().replace(",", "."));
     if (!Number.isFinite(n)) return null;
     return kind === "int" ? Math.trunc(n) : n;
+  }
+  if (kind === "vintage") {
+    if (/^\s*nv\s*$/i.test(String(value))) return "NV";
+    return parseCell(value, "int");
   }
   if (kind === "wineType") {
     const text = String(value).trim().toLowerCase();
@@ -134,6 +138,22 @@ export function rowsToWines(values) {
     wines.push(wine);
   });
   return wines;
+}
+
+// A column's letter in A1 notation: 0 is A, 25 is Z, 26 is AA.
+export function columnLetter(index) {
+  let letters = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  }
+  return letters;
+}
+
+// The A1 range of one wine field's cell, or null if the sheet has no column for it.
+export function cellRange(header, key, row) {
+  const col = WINE_COLUMNS.find((c) => c.key === key);
+  const i = header.findIndex((h) => String(h ?? "").trim().toLowerCase() === col.header);
+  return i === -1 ? null : `'${TABS.wines}'!${columnLetter(i)}${row}`;
 }
 
 export function bottleCount(wines) {

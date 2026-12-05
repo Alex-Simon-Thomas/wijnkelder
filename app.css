@@ -142,3 +142,61 @@ a { color: var(--accent); }
 /* Plain text pages: privacy and voorwaarden. */
 .page h2 { margin-top: 1.4rem; }
 .page li { margin: 0.3rem 0; }
+
+/* Kelder: search, filter chips and wine cards (style C1). */
+.search {
+  display: block; width: 100%; margin: 0 0 8px; padding: 10px 13px;
+  font: inherit; font-size: 1rem; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+}
+.search::placeholder { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chip {
+  font: inherit; font-size: 0.8rem; padding: 5px 11px; border-radius: 14px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--accent);
+}
+.chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.card.wine { display: flex; gap: 12px; align-items: center; padding: 10px 12px; margin: 0 0 8px; }
+.wine .bottle { flex-shrink: 0; }
+.wine .txt { flex: 1; min-width: 0; }
+.wine b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wine p { margin: 1px 0 0; color: var(--muted); font-size: 0.85rem; }
+.wine .foot { color: var(--accent); font-size: 0.8rem; margin-top: 4px; }
+.center { text-align: center; }
+
+/* Bottom navigation: always in reach of the thumb. */
+.wrap:has(.nav) { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+.nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; justify-content: space-around;
+  padding: 6px env(safe-area-inset-right) calc(8px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  background: var(--card); border-top: 1px solid var(--line);
+}
+.nav button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 64px; padding: 4px 6px;
+  font: inherit; font-size: 0.7rem; color: var(--muted); background: none; border: 0; cursor: pointer;
+}
+.nav button.on { color: var(--accent); }
+
+/* Toevoegen form. */
+.form { margin-top: 0.5rem; }
+.field { margin: 0 0 12px; min-width: 0; }
+.field label, .field legend { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; }
+.field input[type="text"], .field textarea {
+  display: block; width: 100%; padding: 10px 12px; font: inherit; font-size: 1rem; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+}
+.field textarea { resize: vertical; }
+.field input::placeholder, .field textarea::placeholder { color: var(--muted); opacity: 0.7; }
+.field [aria-invalid="true"] { border-color: var(--accent); }
+.field-error { color: var(--accent); font-size: 0.8rem; margin: 4px 0 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.types { border: 0; padding: 0; }
+.type-options { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.types .type-option {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px;
+  font-size: 0.75rem; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+}
+.type-option input { position: absolute; opacity: 0; pointer-events: none; }
+.types .type-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.type-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }

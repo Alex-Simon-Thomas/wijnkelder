@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEADERS, TABS, WINE_COLUMNS, SCHEMA_VERSION, CELLAR_TITLE,
-  wineFromRow, wineToRow, rowsToWines, bottleCount, newCellarRequest, missingTabs, settingsFromRows, newWineId,
+  wineFromRow, wineToRow, rowsToWines, bottleCount, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, newWineId,
 } from "../sheets.js";
 
 const header = HEADERS[TABS.wines];
@@ -59,10 +59,28 @@ test("values typed by hand in the sheet are read sensibly", () => {
 test("an unknown type or a non-number reads as empty", () => {
   const row = header.map(() => "");
   row[header.indexOf("type")] = "oranje";
-  row[header.indexOf("jaargang")] = "NV";
+  row[header.indexOf("jaargang")] = "oud";
   const wine = wineFromRow(row);
   assert.equal(wine.wineType, null);
   assert.equal(wine.vintage, null);
+});
+
+test("NV is a vintage, kept as NV in the sheet", () => {
+  const row = header.map(() => "");
+  row[header.indexOf("jaargang")] = " nv ";
+  assert.equal(wineFromRow(row).vintage, "NV");
+  assert.equal(wineToRow({ ...riscal, vintage: "NV" })[header.indexOf("jaargang")], "NV");
+});
+
+test("columnLetter counts like the sheet: A to Z, then AA", () => {
+  assert.deepEqual([0, 1, 25, 26, 27, 51, 52, 701, 702].map(columnLetter), ["A", "B", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"]);
+});
+
+test("cellRange finds a field's column by header, or none", () => {
+  assert.equal(cellRange(header, "id", 5), "'Wijnen'!A5");
+  assert.equal(cellRange(header, "stock", 2), `'Wijnen'!${columnLetter(header.indexOf("voorraad"))}2`);
+  assert.equal(cellRange(["naam", " Voorraad "], "stock", 3), "'Wijnen'!B3");
+  assert.equal(cellRange(["naam"], "id", 3), null);
 });
 
 test("a wine without an id is never written", () => {

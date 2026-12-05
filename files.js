@@ -8,6 +8,8 @@ self.APP_FILES = [
   "google.js",
   "session.js",
   "sheets.js",
+  "cellar.js",
+  "wine-form.js",
   "privacy.html",
   "voorwaarden.html",
   "manifest.webmanifest",

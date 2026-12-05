@@ -1,6 +1,6 @@
 // Google sign-in (Google Identity Services, token model) and the Sheets and Drive calls.
 // Browser only. Every failure becomes an AppError with a code the screens know.
-import { newCellarRequest, missingTabs, rowsToWines, TABS } from "./sheets.js";
+import { newCellarRequest, missingTabs, rowsToWines, wineToRow, cellRange, TABS } from "./sheets.js";
 
 // Public by design (ADR 0003): browser sign-in has no secret.
 const CLIENT_ID = "285089346931-kg2sol4mbbeg8tdrr2l9bkbcmr2as328.apps.googleusercontent.com";
@@ -103,7 +103,7 @@ export async function createCellar(token) {
   return sheet.spreadsheetId;
 }
 
-// Reads the kelder: { title, wines }. A trashed sheet, or one without the four tabs, is not-found.
+// Reads the kelder: { title, header, wines }. A trashed sheet, or one without the four tabs, is not-found.
 export async function readCellar(token, cellarId) {
   const id = encodeURIComponent(cellarId);
   const [file, meta] = await Promise.all([
@@ -113,9 +113,38 @@ export async function readCellar(token, cellarId) {
   if (file.trashed) throw new AppError("not-found", "in trash");
   const missing = missingTabs(meta);
   if (missing.length) throw new AppError("not-found", `missing tabs: ${missing.join(", ")}`);
+  return { title: meta.properties.title, ...(await readWines(token, cellarId)) };
+}
+
+// Reads only the Wijnen tab: { header, wines }. For the re-read just before a write (ADR 0001).
+export async function readWines(token, cellarId) {
+  const id = encodeURIComponent(cellarId);
   const range = encodeURIComponent(TABS.wines);
   const values = await call(`${SHEETS}/${id}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`, token);
-  return { title: meta.properties.title, wines: rowsToWines(values.values) };
+  return { header: values.values?.[0] ?? [], wines: rowsToWines(values.values) };
+}
+
+// Adds a wine as a new row under the last one. RAW, so a name starting with "=" stays text.
+export async function appendWine(token, cellarId, header, wine) {
+  const id = encodeURIComponent(cellarId);
+  const range = encodeURIComponent(`'${TABS.wines}'!A1`);
+  await call(`${SHEETS}/${id}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
+    method: "POST",
+    body: { values: [wineToRow(wine, header)] },
+  });
+}
+
+// Writes single fields of wines already in the sheet, in one call.
+// `changes` is a list of { row, key, value }; fields without a column in the sheet are skipped.
+export async function updateWineCells(token, cellarId, header, changes) {
+  const data = changes
+    .map(({ row, key, value }) => ({ range: cellRange(header, key, row), values: [[value]] }))
+    .filter((d) => d.range);
+  if (!data.length) return;
+  await call(`${SHEETS}/${encodeURIComponent(cellarId)}/values:batchUpdate`, token, {
+    method: "POST",
+    body: { valueInputOption: "RAW", data },
+  });
 }
 
 export function sheetUrl(cellarId) {
