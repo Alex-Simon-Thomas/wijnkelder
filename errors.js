@@ -15,6 +15,7 @@ export const MESSAGES = {
   offline: "Geen verbinding. Controleer je internet en probeer het opnieuw.",
   "read-only": "Je mag deze kelder alleen bekijken. Vraag de eigenaar om je in Google Sheets bewerker van de sheet te maken en probeer het dan opnieuw.",
   "no-columns": "In het tabblad Wijnen ontbreken de kolomkoppen 'naam' en 'producent' in rij 1. Zet de kolomkoppen terug in de eerste rij van je sheet en probeer het opnieuw.",
+  "no-stock-column": "In het tabblad Wijnen ontbreekt de kolomkop 'voorraad' in rij 1. Zet die kolomkop terug in de eerste rij van je sheet en probeer het opnieuw.",
   "not-found": "Je kelder kan niet worden geopend. Misschien is de sheet verwijderd of staat hij in de prullenbak van Google Drive, of is hij niet meer met je gedeeld. Haal hem terug, vraag je partner hem opnieuw te delen, of kies een andere kelder.",
   "not-a-cellar": "Deze sheet is geen Wijnkelder: de tabbladen Wijnen, Scores, Geopend en Instellingen ontbreken.",
   unknown: "Er ging iets mis. Probeer het opnieuw.",

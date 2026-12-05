@@ -1,5 +1,6 @@
 // Scores, Fles open and Gedronken: who gave which score, which bottles were opened, and the plans for
-// the writes that change them. Pure functions only, so Node's test runner can check them.
+// the writes that change the kelder (a new wine, bottles, scores, and ids written back).
+// Pure functions only, so Node's test runner can check them.
 // A plan works on `latest`: the tabs it changes, read again just before writing, so two phones
 // don't undo each other's bottles.
 import {
@@ -117,7 +118,7 @@ export function adoptIds(latest, known) {
 function stockRequests(latest, wine, stock) {
   const sheetId = latest.sheetIds[TABS.wines];
   const request = wineCellRequest(sheetId, latest.header, wine.row, "stock", stock);
-  if (!request) throw new Error("The Wijnen tab has no voorraad column");
+  if (!request) throw new AppError("no-stock-column", "The Wijnen tab has no voorraad column");
   return [request, ...idRequests(latest, wine)];
 }
 

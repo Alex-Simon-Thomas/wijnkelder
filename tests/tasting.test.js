@@ -219,7 +219,8 @@ test("a bottle is never logged when the sheet has no voorraad column", () => {
   const header = HEADERS[TABS.wines].filter((h) => h !== "voorraad");
   const latest = cellarFromValues({ [TABS.wines]: [header, wineToRow(wine("a", 2), header)] }, IDS);
   latest.wines[0].stock = 2; // as if the phone still showed bottles
-  assert.throws(() => openBottlePlan(latest, { wineId: "a", me: ALEX, date: "2026-12-05" }), /voorraad/);
+  assert.throws(() => openBottlePlan(latest, { wineId: "a", me: ALEX, date: "2026-12-05" }), (err) => err.code === "no-stock-column");
+  assert.throws(() => addBottlePlan(latest, "a", 2), (err) => err.code === "no-stock-column");
 });
 
 // ---- Toevoegen and bottles added to a wine already there ----
