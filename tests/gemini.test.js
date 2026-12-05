@@ -8,7 +8,7 @@ import {
 import { wineFromForm } from "../wine-form.js";
 
 const YEAR = 2026;
-const KEY = "AIzaTestKeyNotReal_0123456789abcdefghij";
+const KEY = "test-gemini-key-not-real-0123456789abcd"; // made up: no real key ever goes in a file
 
 // A generateContent response holding `text` as Gemini's answer.
 const answer = (text) => ({ candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }] });
@@ -223,9 +223,9 @@ test("a pasted key is trimmed and checked; Settings shows only its last four cha
   assert.equal(cleanKey(`  ${KEY}\n`), KEY);
   assert.equal(cleanKey(`"${KEY}"`), KEY);
   assert.equal(cleanKey("te kort"), null);
-  assert.equal(cleanKey("AIza met spaties erin 0123456789"), null);
+  assert.equal(cleanKey("sleutel met spaties erin 0123456789"), null);
   assert.equal(cleanKey(""), null);
-  assert.equal(keyHint(KEY), "…ghij");
+  assert.equal(keyHint(KEY), "…abcd");
   assert.equal(keyHint(""), "");
 });
 
