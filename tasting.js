@@ -132,9 +132,10 @@ export function idRequests(latest, wine) {
 
 // You next to the other person who scored the most of the same wines (in practice your partner).
 // Null when no one shares a scored wine with you. `rows`: every wine you both scored, finished
-// ones too, the biggest difference first, then by title, as { wine, mine, theirs, diff }.
+// (gedronken) ones too, the biggest difference first, then by title, as { wine, mine, theirs, diff }.
 // `favourites`: both 4 stars or more, the highest together first, up to three. `disagreements`:
-// two stars or more apart, the biggest first, up to three. Wines no longer in the kelder are left out.
+// two stars or more apart, the biggest first, up to three. Scores of a wine whose row was taken out
+// of the sheet are left out: there is no title to show.
 export function scoreComparison(scores, wines, me) {
   if (!me) return null;
   const byId = new Map(wines.map((w) => [w.id, w]));

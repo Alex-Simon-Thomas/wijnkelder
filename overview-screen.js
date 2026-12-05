@@ -1,10 +1,10 @@
 // Overzicht: the kelder in bars (Je kelder) and your scores next to your partner's (Jullie scores).
 // Opened from the Kelder list's header; it reads only the kelder on screen, so it works on the
 // stored copy too. A tap on a bar opens the Kelder list filtered on it.
-import { BAR_KINDS, cellarBars, filterFromBar, wineTitle } from "./cellar.js";
+import { BAR_KINDS, barKind, cellarBars, filterFromBar, wineTitle } from "./cellar.js";
 import { scoreComparison } from "./tasting.js";
 import { esc, bottles, starText, backHeader } from "./html.js";
-import { state, app, show, me, nameOf } from "./state.js";
+import { state, app, show, me, nameOf, freshView } from "./state.js";
 import { showCellar } from "./cellar-screens.js";
 
 // ---- Je kelder ----
@@ -15,23 +15,19 @@ function switchHtml() {
     data-by="${k.key}" aria-pressed="${k.key === by}">${k.label}</button>`).join("");
 }
 
-const NONE = {
-  region: "Nog geen regio's ingevuld bij je wijnen.",
-  grapes: "Nog geen druiven ingevuld bij je wijnen.",
-  wineType: "Nog geen type ingevuld bij je wijnen.",
-  vintage: "Nog geen jaargangen ingevuld bij je wijnen.",
-};
-
 // One button per bar, its length against the longest. Type bars take their bottle's colour.
+// Each button carries its own bar, so a tap filters on the bar shown, even if the kelder was read
+// again meanwhile.
 function barsHtml() {
   const { by } = state.overview;
   const bars = cellarBars(state.cellar.wines, by);
-  if (!bars.length) return `<p class="muted">${NONE[by]}</p>`;
+  if (!bars.length) return `<p class="muted">${barKind(by).none}</p>`;
   const most = Math.max(...bars.map((b) => b.count));
   return bars.map((bar, i) => {
     const colour = bar.wineType ? `var(--bottle-${bar.wineType})` : bar.other ? "var(--muted)" : "var(--accent)";
     const width = Math.max(4, Math.round((bar.count / most) * 100));
-    return `<button class="bar${bar.apart || bar.other ? " apart" : ""}" data-action="overview-bar" data-index="${i}"
+    return `<button class="bar${bar.apart || bar.other ? " apart" : ""}" data-action="overview-bar" data-by="${by}"
+      data-keys="${esc(JSON.stringify(bar.keys))}" data-label="${esc(bar.label)}"${bar.other ? " data-other" : ""}${bar.wineType ? ` data-type="${bar.wineType}"` : ""}
       aria-label="${esc(bar.label)}: ${bottles(bar.count)}. Toon in je kelder" style="--i:${i}">
       <span class="bar-label">${esc(bar.label)}</span>
       <span class="bar-track"><i style="width:${width}%;background:${colour}"></i></span>
@@ -87,11 +83,8 @@ export function pickBarKind(button) {
 // A tap on a bar: the Kelder list with only that bar's wines, as a chip that can be taken away.
 // A Type bar sets the type chip instead. The search starts empty, so the list matches the bar.
 export function pickBar(button) {
-  const { by } = state.overview;
-  const bar = cellarBars(state.cellar.wines, by)[Number(button.dataset.index)];
-  if (!bar) return showOverview();
-  state.view = bar.wineType
-    ? { query: "", chip: bar.wineType, filter: null }
-    : { query: "", chip: "all", filter: filterFromBar(by, bar) };
+  const { by, keys, label, type } = button.dataset;
+  const bar = { keys: JSON.parse(keys), label, other: "other" in button.dataset };
+  state.view = type ? { ...freshView(), chip: type } : { ...freshView(), filter: filterFromBar(by, bar) };
   showCellar();
 }

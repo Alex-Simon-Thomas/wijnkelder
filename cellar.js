@@ -62,13 +62,15 @@ export function wineTitle(wine) {
 
 // ---- Overzicht: the kelder in bars ----
 
-// What Je kelder can count by: Regio, Druif, Type, Jaargang. `other` names the overig bar's chip.
+// What Je kelder can count by: Regio, Druif, Type, Jaargang. `other` names the overig bar's chip,
+// `none` is the line when no wine in stock has a value for it.
 export const BAR_KINDS = [
-  { key: "region", label: "Regio", other: "Overige regio's" },
-  { key: "grapes", label: "Druif", other: "Overige druiven" },
-  { key: "wineType", label: "Type" },
-  { key: "vintage", label: "Jaargang", other: "Overige jaargangen" },
+  { key: "region", label: "Regio", other: "Overige regio's", none: "Nog geen regio's ingevuld bij je wijnen." },
+  { key: "grapes", label: "Druif", other: "Overige druiven", none: "Nog geen druiven ingevuld bij je wijnen." },
+  { key: "wineType", label: "Type", none: "Nog geen type ingevuld bij je wijnen." },
+  { key: "vintage", label: "Jaargang", other: "Overige jaargangen", none: "Nog geen jaargangen ingevuld bij je wijnen." },
 ];
+export const barKind = (by) => BAR_KINDS.find((k) => k.key === by);
 const TOP_BARS = 6;
 const NV_KEY = "nv";
 
@@ -118,7 +120,7 @@ export function cellarBars(wines, by) {
 
 // The Kelder list's filter after a tap on a bar: { by, keys, label }, the label for its chip.
 export function filterFromBar(by, bar) {
-  const label = bar.other ? BAR_KINDS.find((k) => k.key === by).other : bar.label;
+  const label = bar.other ? barKind(by).other : bar.label;
   return { by, keys: bar.keys, label };
 }
 
