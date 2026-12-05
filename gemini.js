@@ -3,9 +3,11 @@
 // The key only ever goes in the x-goog-api-key header: never in a URL, a log or an error.
 import { WINE_TYPES } from "./sheets.js";
 
-// The one place the model is named (free tier, no free search grounding, so none is asked for).
-export const MODEL = "gemini-4-hydrogen";
-const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+// The one place the models are named, in the order they are tried. Both are free, without free search
+// grounding (so none is asked for), and each has its own daily limit. Flash-lite answers fast; the next
+// one is the backup for when it is busy or has reached its limit.
+export const MODELS = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
+const endpoint = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 // The key's name in the Instellingen tab.
 export const GEMINI_KEY_SETTING = "gemini-sleutel";
@@ -219,11 +221,12 @@ export function errorFromResponse(status, body) {
 // ---- The call (browser) ----
 
 // How long to wait for an answer. Without a limit a hung call would keep the tap waiting for good.
-const TIMEOUT_MS = 60_000;
+// Per model, so with the backup a person waits at most a minute.
+const TIMEOUT_MS = 30_000;
 
-// Sends one prompt and returns the parsed response. `fetcher` is fetch, or a stand-in in tests.
+// Sends one prompt to one model and returns the parsed response. `fetcher` is fetch, or a stand-in in tests.
 export async function generate(key, body, {
-  fetcher = globalThis.fetch, online = () => navigator.onLine, timeoutMs = TIMEOUT_MS,
+  model = MODELS[0], fetcher = globalThis.fetch, online = () => navigator.onLine, timeoutMs = TIMEOUT_MS,
 } = {}) {
   if (!online()) throw new GeminiError("offline");
   const controller = new AbortController();
@@ -231,7 +234,7 @@ export async function generate(key, body, {
   try {
     let response;
     try {
-      response = await fetcher(ENDPOINT, {
+      response = await fetcher(endpoint(model), {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(body),
@@ -256,16 +259,34 @@ async function readResponse(response, signal) {
   return json;
 }
 
+const RETRY_ELSEWHERE = new Set(["gemini-busy", "gemini-limit"]);
+
+// Sends one prompt to the first model that answers. A busy model or one at its daily limit passes the
+// prompt on to the next; any other failure (a bad key, no connection) stops at once. When every model
+// failed, the daily limit is reported only if all of them reached it: otherwise a minute may be enough.
+export async function ask(key, body, options = {}) {
+  const failures = [];
+  for (const model of MODELS) {
+    try {
+      return await generate(key, body, { ...options, model });
+    } catch (err) {
+      if (!RETRY_ELSEWHERE.has(err.code)) throw err;
+      failures.push(err);
+    }
+  }
+  return Promise.reject(failures.find((e) => e.code === "gemini-busy") ?? failures.at(-1));
+}
+
 // Fills in a wine from what the person typed: { values, filled } for the form.
 export async function enrich(key, text, { year, ...options }) {
-  const response = await generate(key, requestBody(enrichPrompt(text, { year })), options);
+  const response = await ask(key, requestBody(enrichPrompt(text, { year })), options);
   return enrichFromAnswer(response, { year });
 }
 
 // One small call to check a pasted key before it is saved. A reached limit means the key works.
 export async function testKey(key, options) {
   try {
-    await generate(key, requestBody('Antwoord met {"ok": true}'), options);
+    await generate(key, requestBody('Antwoord met {"ok": true}'), { ...options, model: MODELS[0] });
   } catch (err) {
     if (err.code === "gemini-limit" || err.code === "gemini-busy") return;
     throw err;

@@ -396,8 +396,8 @@ function geminiCode(err) {
   return err instanceof GeminiError && GEMINI_MESSAGES[err.code] ? err.code : "gemini-error";
 }
 
-// Gemini fills in the form from the typed name. Its values replace the fields it knows; what it
-// leaves out keeps what was typed. Nothing is saved: the person checks the form first.
+// Gemini fills in the form from the typed name: its answer replaces every field it can fill.
+// Nothing is saved: the person checks the form first.
 async function enrichWine() {
   draft = typedOnAdd() ?? draft;
   const text = draft.enrich.trim();
@@ -421,7 +421,10 @@ async function enrichWine() {
   try {
     const { values, filled } = await enrich(key, text, { year: thisYear() });
     const missing = Object.keys(ENRICH_FIELDS).filter((label) => !ENRICH_FIELDS[label].some((k) => filled.includes(k)));
-    draft = { ...(typedOnAdd() ?? draft), ...values };
+    // A field Gemini couldn't fill is emptied, so nothing of an earlier wine stays behind.
+    // Voorraad, price, shop and occasion are the person's own and stay.
+    const cleared = Object.fromEntries(Object.values(ENRICH_FIELDS).flat().map((k) => [k, ""]));
+    draft = { ...(typedOnAdd() ?? draft), ...cleared, ...values };
     enrichNote = {
       kind: "ok",
       text: `Aangevuld door Gemini. Controleer de velden voor je opslaat.${missing.length ? ` Niet ingevuld: ${missing.join(", ")}.` : ""}`,

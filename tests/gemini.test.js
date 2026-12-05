@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   enrichPrompt, requestBody, enrichFromAnswer, errorFromResponse, generate, enrich, testKey, cleanKey, keyHint,
-  parseJson, MODEL, GeminiError,
+  parseJson, ask, MODELS, GeminiError,
 } from "../gemini.js";
 import { wineFromForm } from "../wine-form.js";
 
@@ -201,7 +201,7 @@ test("the key goes only in the x-goog-api-key header, to the model's generateCon
   const { values } = await enrich(KEY, "Marqués de Riscal Reserva 2019", { year: YEAR, ...fake });
   assert.equal(values.region, "Rioja");
   const [{ url, init }] = fake.calls;
-  assert.equal(url, `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`);
+  assert.equal(url, `https://generativelanguage.googleapis.com/v1beta/models/${MODELS[0]}:generateContent`);
   assert.equal(init.headers["x-goog-api-key"], KEY);
   assert.ok(!url.includes(KEY) && !init.body.includes(KEY));
 });
@@ -227,4 +227,53 @@ test("a pasted key is trimmed and checked; Settings shows only its last four cha
   assert.equal(cleanKey(""), null);
   assert.equal(keyHint(KEY), "…ghij");
   assert.equal(keyHint(""), "");
+});
+
+// ---- Backup model ----
+
+// A stand-in for fetch that answers per model: { [model]: [status, body] }.
+function perModel(answers) {
+  const models = [];
+  const fetcher = async (url) => {
+    const model = url.match(/models\/([^:]+):/)[1];
+    models.push(model);
+    const [status, body] = answers[model];
+    return { ok: status === 200, status, json: async () => body };
+  };
+  return { fetcher, models, online: () => true };
+}
+
+const busy = [503, { error: { status: "UNAVAILABLE" } }];
+const dayLimit = [429, { error: { details: [{ violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] }] } }];
+
+test("the first model answers: the backup is not asked", async () => {
+  const fake = perModel({ [MODELS[0]]: [200, json(riscal)] });
+  assert.equal((await enrich(KEY, "Riscal", { year: YEAR, ...fake })).values.region, "Rioja");
+  assert.deepEqual(fake.models, [MODELS[0]]);
+});
+
+test("a busy first model, or one at its daily limit, passes the prompt to the backup", async () => {
+  for (const first of [busy, dayLimit]) {
+    const fake = perModel({ [MODELS[0]]: first, [MODELS[1]]: [200, json(riscal)] });
+    assert.equal((await enrich(KEY, "Riscal", { year: YEAR, ...fake })).values.producer, "Marqués de Riscal");
+    assert.deepEqual(fake.models, MODELS);
+  }
+});
+
+test("a bad key stops at once, without trying the backup", async () => {
+  const fake = perModel({ [MODELS[0]]: [400, { error: { details: [{ reason: "API_KEY_INVALID" }] } }] });
+  await assert.rejects(ask(KEY, {}, fake), { code: "gemini-key" });
+  assert.deepEqual(fake.models, [MODELS[0]]);
+});
+
+test("all models failed: the daily limit only when every one reached it, else busy", async () => {
+  await assert.rejects(ask(KEY, {}, perModel({ [MODELS[0]]: dayLimit, [MODELS[1]]: dayLimit })), { code: "gemini-limit" });
+  await assert.rejects(ask(KEY, {}, perModel({ [MODELS[0]]: busy, [MODELS[1]]: dayLimit })), { code: "gemini-busy" });
+  await assert.rejects(ask(KEY, {}, perModel({ [MODELS[0]]: dayLimit, [MODELS[1]]: busy })), { code: "gemini-busy" });
+});
+
+test("a key is tested with one call to the first model", async () => {
+  const fake = perModel({ [MODELS[0]]: [200, answer('{"ok": true}')] });
+  await testKey(KEY, fake);
+  assert.deepEqual(fake.models, [MODELS[0]]);
 });
