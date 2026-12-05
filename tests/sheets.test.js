@@ -158,6 +158,7 @@ test("a price typed as Dutch text reads right, with or without thousands", () =>
   assert.equal(price("14,99"), 14.99);
   assert.equal(price("1.234,50"), 1234.5);
   assert.equal(price("14.99"), 14.99);
+  assert.equal(price("1,234.50"), 1234.5);
   assert.equal(price("veel"), null);
 });
 

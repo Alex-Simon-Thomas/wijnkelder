@@ -14,6 +14,7 @@ self.APP_FILES = [
   "offline.js",
   "gemini.js",
   "device.js",
+  "theme.js",
   "errors.js",
   "privacy.html",
   "voorwaarden.html",

@@ -46,6 +46,7 @@ let undo = null; // { opened, title, timer } for a few seconds after Fles open (
 const UNDO_MS = 8000;
 let enrichNote = null; // { kind: "ok" | "error" | "need-key", code, text } under Aanvullen
 let enriched = {}; // the form values the last Aanvullen filled in, to tell them from what was typed
+let enrichWaiting = false; // while Gemini is asked: Toevoegen shows it, however often it is redrawn
 let enrichRun = 0; // goes up when the wine on Toevoegen is saved or dropped: a late answer is for no one
 
 const thisYear = () => new Date().getFullYear();
@@ -367,7 +368,18 @@ function showAdd(values = draft ?? { stock: "1" }, errors = {}) {
       ${editing ? `<button class="btn" type="button" data-action="wine-back">Annuleren</button>` : ""}
     </form>
     ${nav(editing ? null : "add")}`);
+  showEnrichWaiting();
   if (count) app.querySelector("[aria-invalid], .types[aria-describedby] input")?.focus();
+}
+
+const ENRICH_WAITING = "Gemini vult de wijn aan, dat kan even duren…";
+
+// The Aanvullen button and its status line, as they are while Gemini is asked or not.
+function showEnrichWaiting() {
+  const button = app.querySelector("#enrich-form [type=submit]");
+  if (!button) return;
+  button.disabled = enrichWaiting;
+  app.querySelector("#enrich-status").textContent = enrichWaiting ? ENRICH_WAITING : "";
 }
 
 function formValues(form) {
@@ -430,7 +442,8 @@ async function enrichWine() {
     enrichNote = { kind: "need-key", text: "Aanvullen werkt met de gratis Gemini-sleutel van je huishouden. Die is nog niet ingesteld." };
     return showAdd(draft);
   }
-  app.querySelector("#enrich-status").textContent = "Gemini vult de wijn aan, dat kan even duren…";
+  enrichWaiting = true;
+  showEnrichWaiting();
   app.querySelector("#enrich-form + .note, #enrich-form + .card.error")?.remove(); // the previous answer's line
   const run = enrichRun;
   let result;
@@ -439,6 +452,8 @@ async function enrichWine() {
   } catch (err) {
     result = { err };
   }
+  enrichWaiting = false;
+  showEnrichWaiting();
   // Screens stay free while Gemini answers. Only Toevoegen takes the answer: never Bewerken, and
   // never the next wine when this one was saved meanwhile.
   if (editing || run !== enrichRun) return;
@@ -889,7 +904,8 @@ async function wineGone(token) {
 
 async function addWine(token, cols, wine) {
   // Without these columns the row would be saved empty (a title above the header row, say).
-  if (!cellRange(cols, "name", 2) && !cellRange(cols, "producer", 2)) throw new AppError("no-columns");
+  // An emptied tab is fine: it gets its header row back with the wine.
+  if (cols.length && !cellRange(cols, "name", 2) && !cellRange(cols, "producer", 2)) throw new AppError("no-columns");
   const row = { ...wine, id: newWineId(), added: today() };
   await appendWine(token, session.cellarId(), cols, row);
   await saved(token, `${wineTitle(row)} staat in je kelder.`, { list: true });
@@ -936,10 +952,11 @@ function saveEdit(values) {
     const requests = changes.map((c) => c.request).filter(Boolean);
     // A changed field whose column is gone from the sheet can't be saved: say which.
     const lost = changes.filter((c) => !c.request).map((c) => wineHeader(c.key));
-    const lostLine = lost.length ? ` Niet opgeslagen: ${lost.join(", ")} (de kolom ontbreekt in je sheet).` : "";
+    const lostLine = lost.length ? `Niet opgeslagen: ${lost.join(", ")} (de kolom ontbreekt in je sheet).` : "";
+    const savedLine = requests.length ? "Wijzigingen opgeslagen." : lost.length ? "" : "Niets veranderd.";
     await applyRequests(token, session.cellarId(), requests.length ? [...requests, ...idRequests(fresh, now)] : []);
     // Bewerken ends when the wine shows again, so a retry after a failed read still knows what it edits.
-    await saved(token, `${requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd."}${lostLine}`, { wrote: requests.length > 0 });
+    await saved(token, [savedLine, lostLine].filter(Boolean).join(" "), { wrote: requests.length > 0 });
   });
 }
 
@@ -1210,8 +1227,9 @@ app.addEventListener("submit", (event) => {
 // The theme changes at once and is remembered on this phone.
 app.addEventListener("change", (event) => {
   if (event.target.id !== "theme") return;
+  // Applied even when the phone can't remember it.
   device.setTheme(event.target.value);
-  applyTheme(device.theme());
+  applyTheme(event.target.value);
 });
 
 // Typing in the search field filters the list at once, with no AI. Typing on Toevoegen is kept as

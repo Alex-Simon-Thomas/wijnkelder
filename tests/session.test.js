@@ -30,6 +30,15 @@ test("the token lives in its own storage and never with the account", () => {
   assert.deepEqual(next.account(), alex);
 });
 
+test("a tab storage that refuses still signs in, until a reload", () => {
+  const refusing = { getItem: () => null, setItem: () => { throw new Error("blocked"); } };
+  const s = createSession(fakeStorage(), undefined, refusing);
+  s.signedIn(alex, { accessToken: "t", expiresAt: Date.now() + 3600_000 });
+  assert.equal(s.token(), "t");
+  s.signedOut();
+  assert.equal(s.token(), null);
+});
+
 test("a token an earlier release kept with the account is removed and never used", () => {
   const storage = fakeStorage();
   storage.setItem("wijnkelder.session", JSON.stringify({ account: alex, token: { accessToken: "old", expiresAt: Date.now() + 3600_000 } }));

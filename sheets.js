@@ -65,10 +65,12 @@ const isBlank = (v) => v === undefined || v === null || String(v).trim() === "";
 // A header cell as the app compares it: no case, no spaces around it.
 const headerKey = (h) => String(h ?? "").trim().toLowerCase();
 
-// A number typed as text. With a comma it is Dutch: "1.234,50" has points for thousands.
+// A number typed as text. The last comma or point is the decimal sign, so Dutch "1.234,50" and
+// English "1,234.50" both read as 1234.5, and "14,99" as 14.99.
 function numberFromText(text) {
   const s = String(text).trim();
-  return Number(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s);
+  const dutch = s.lastIndexOf(",") > s.lastIndexOf(".");
+  return Number(dutch ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, ""));
 }
 
 function parseCell(value, kind) {

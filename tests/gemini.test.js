@@ -162,7 +162,9 @@ test("a bad key points to Settings: invalid, denied or unauthorised", () => {
 
 test("other errors stay general, and no error carries Google's message text", () => {
   const bad = errorFromResponse(400, { error: { status: "INVALID_ARGUMENT", message: `bad request ${KEY}` } });
+  assert.equal(bad.code, "gemini-model");
   assert.equal(errorFromResponse(500, null).code, "gemini-error");
+  assert.equal(errorFromResponse(418, null).code, "gemini-error");
   assert.ok(!bad.message.includes("bad request"));
 });
 

@@ -24,13 +24,22 @@ export function createSession(storage, now = () => Date.now(), tokenStorage = st
   };
   const write = (data) => storage.setItem(KEY, JSON.stringify(data));
   const update = (change) => write({ ...read(), ...change });
-  const keepToken = (token) => tokenStorage.setItem(TOKEN_KEY, JSON.stringify(token ?? null));
+  // A tab storage that refuses (some private modes) only means the token lasts until a reload.
+  let unstored = null;
+  const keepToken = (token) => {
+    unstored = null;
+    try {
+      tokenStorage.setItem(TOKEN_KEY, JSON.stringify(token ?? null));
+    } catch {
+      unstored = token ?? null;
+    }
+  };
   if ("token" in parse(storage, KEY)) write(read());
 
   return {
     account: () => read().account ?? null,
     token() {
-      const token = parse(tokenStorage, TOKEN_KEY);
+      const token = unstored ?? parse(tokenStorage, TOKEN_KEY);
       return token.accessToken && token.expiresAt - MARGIN_MS > now() ? token.accessToken : null;
     },
     cellarId() {
