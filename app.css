@@ -1,6 +1,6 @@
 /* Style C (light label cards): warm off-white with a wine-red accent.
    Four themes, set as data-theme on <html>: light, warm-dark, charcoal, wine-dark.
-   With no data-theme ("Automatisch") the app follows the phone: light, or warm-dark. */
+   With data-theme="auto" or none ("Automatisch") the app follows the phone: light, or warm-dark. */
 :root,
 [data-theme="light"] {
   color-scheme: light;
@@ -55,7 +55,8 @@
 
 /* Automatisch: warm donker when the phone is dark. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
+  :root:not([data-theme]),
+  [data-theme="auto"] {
     color-scheme: dark;
     --bg: #171113; --card: #221a1c; --line: #33282b;
     --ink: #f2e9e1; --muted: #a8968f;
