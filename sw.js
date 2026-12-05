@@ -6,10 +6,10 @@ importScripts("files.js");
 // Bump on every release: a changed sw.js is what makes an installed app fetch the new files,
 // and the new cache name lets the old one be cleared once the new version takes over.
 const VERSION = "0.4.1";
-const PREFIX = "wijnkelder-";
-const CACHE = `${PREFIX}${VERSION}`;
+const CACHE_PREFIX = "wijnkelder-";
+const CACHE = `${CACHE_PREFIX}${VERSION}`;
 
-// Every network read skips the browser's HTTP cache (GitHub Pages lets it keep files for
+// No network read trusts the browser's HTTP cache (GitHub Pages lets it keep files for
 // 10 minutes), so a pushed version is picked up on the next online launch, not minutes later.
 self.addEventListener("install", (event) => {
   const fresh = self.APP_FILES.map((f) => new Request(f, { cache: "reload" }));
@@ -20,7 +20,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE))
+      .then((keys) => keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE))
       .then((old) => Promise.all(old.map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );

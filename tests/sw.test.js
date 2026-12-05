@@ -12,7 +12,7 @@ test("install fetches every app file past the HTTP cache", () => {
   assert.match(read("sw.js"), /new Request\(f, \{ cache: "reload" \}\)/);
 });
 
-test("a file missing from the cache is fetched past the HTTP cache", () => {
+test("a file missing from the cache is revalidated with the server", () => {
   assert.match(read("sw.js"), /fetch\(request, \{ cache: "no-cache" \}\)/);
 });
 
@@ -21,7 +21,7 @@ test("the update check skips the HTTP cache for sw.js and files.js", () => {
 });
 
 test("the cache name carries the release version, so a push installs as a new version", () => {
-  assert.match(read("sw.js"), /const VERSION = "\d+\.\d+\.\d+";\r?\nconst PREFIX = "wijnkelder-";\r?\nconst CACHE = `\$\{PREFIX\}\$\{VERSION\}`;/);
+  assert.match(read("sw.js"), /const VERSION = "\d+\.\d+\.\d+";\r?\nconst CACHE_PREFIX = "wijnkelder-";\r?\nconst CACHE = `\$\{CACHE_PREFIX\}\$\{VERSION\}`;/);
 });
 
 // An old worker that writes or opens its cache can re-create it after the new one cleared it,
@@ -34,5 +34,5 @@ test("only install opens the cache, and nothing writes to it afterwards", () => 
 });
 
 test("activate clears only this app's old caches, not other apps on the github.io origin", () => {
-  assert.match(read("sw.js"), /k\.startsWith\(PREFIX\) && k !== CACHE/);
+  assert.match(read("sw.js"), /k\.startsWith\(CACHE_PREFIX\) && k !== CACHE/);
 });
