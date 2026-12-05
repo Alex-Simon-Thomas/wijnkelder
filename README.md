@@ -4,7 +4,7 @@ Een gedeelde wijnkelder op je telefoon. Jij en je partner zien dezelfde wijnlijs
 
 **Openen:** https://alex-simon-thomas.github.io/wijnkelder/
 
-> Dit is een vroege versie. De kelder zelf komt in een volgende update.
+> Dit is een vroege versie: je kunt inloggen en een kelder maken. Wijnen toevoegen komt in een volgende update.
 
 ## Installeren op je telefoon
 
@@ -15,7 +15,7 @@ Het is een web-app: geen app store nodig, en na installatie opent hij ook zonder
 
 ## Je gegevens
 
-Elk huishouden bewaart zijn kelder in een Google Sheet in de eigen Google Drive. De app heeft geen eigen server en bewaart je wijnen nergens anders. De Gemini-sleutel voor wijnadvies staat ook alleen in die sheet.
+Elk huishouden bewaart zijn kelder in een Google Sheet in de eigen Google Drive. De app heeft geen eigen server en bewaart je wijnen nergens anders. De Gemini-sleutel voor wijnadvies staat ook alleen in die sheet. Zie [privacy](https://alex-simon-thomas.github.io/wijnkelder/privacy.html) en [voorwaarden](https://alex-simon-thomas.github.io/wijnkelder/voorwaarden.html).
 
 ## Ontwikkelen
 
@@ -24,6 +24,8 @@ Gewoon HTML, CSS en JavaScript, zonder build-stap en zonder afhankelijkheden. Se
 ```sh
 python -m http.server 8000
 ```
+
+Inloggen met Google werkt alleen op `http://localhost:8000` en op de GitHub Pages-site: dat zijn de adressen die bij de OAuth-client zijn geregistreerd.
 
 Draai de tests met Node 22 of nieuwer:
 

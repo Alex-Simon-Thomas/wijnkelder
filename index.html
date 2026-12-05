@@ -17,14 +17,12 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <main class="wrap">
+  <main class="wrap" id="app">
     <header class="head">
       <img class="logo" src="icons/logo.svg" width="34" height="34" alt="">
-      <h1>Wijnkelder</h1>
+      <div class="head-text"><h1>Wijnkelder</h1></div>
     </header>
-    <p>Jullie wijnen, voorraad, scores en wijnadvies bij een gerecht, samen op je eigen telefoon.</p>
-    <p class="note">Dit is een vroege versie. De kelder komt in een volgende update.</p>
-    <p class="muted" id="offline-state"></p>
+    <p class="busy" role="status">Even laden…</p>
   </main>
   <script type="module" src="app.js"></script>
 </body>

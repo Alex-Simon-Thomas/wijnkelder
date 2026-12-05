@@ -1,0 +1,66 @@
+// The phone remembers the account, the token while it lasts, and the kelder per account.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createSession } from "../session.js";
+
+function fakeStorage() {
+  const data = new Map();
+  return { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+}
+
+const alex = { email: "alex@example.com", name: "Alex", firstName: "Alex" };
+
+test("a new phone has no account, token or kelder", () => {
+  const s = createSession(fakeStorage());
+  assert.equal(s.account(), null);
+  assert.equal(s.token(), null);
+  assert.equal(s.cellarId(), null);
+});
+
+test("the kelder id is remembered across launches", () => {
+  const storage = fakeStorage();
+  const first = createSession(storage);
+  first.signedIn(alex, { accessToken: "t", expiresAt: Date.now() + 3600_000 });
+  first.rememberCellar("sheet-1");
+  const next = createSession(storage);
+  assert.deepEqual(next.account(), alex);
+  assert.equal(next.cellarId(), "sheet-1");
+  assert.equal(next.token(), "t");
+});
+
+test("a token counts as gone a minute before it expires", () => {
+  let now = 0;
+  const s = createSession(fakeStorage(), () => now);
+  s.signedIn(alex, { accessToken: "t", expiresAt: 3600_000 });
+  now = 3600_000 - 61_000;
+  assert.equal(s.token(), "t");
+  now = 3600_000 - 59_000;
+  assert.equal(s.token(), null);
+});
+
+test("signing out keeps the kelder for when the same account signs back in", () => {
+  const s = createSession(fakeStorage());
+  s.signedIn(alex, { accessToken: "t", expiresAt: Date.now() + 3600_000 });
+  s.rememberCellar("sheet-1");
+  s.signedOut();
+  assert.equal(s.account(), null);
+  assert.equal(s.cellarId(), null);
+  s.signedIn(alex, { accessToken: "t2", expiresAt: Date.now() + 3600_000 });
+  assert.equal(s.cellarId(), "sheet-1");
+  s.signedIn({ ...alex, email: "partner@example.com" }, { accessToken: "t3", expiresAt: Date.now() + 3600_000 });
+  assert.equal(s.cellarId(), null);
+});
+
+test("a missing kelder can be forgotten", () => {
+  const s = createSession(fakeStorage());
+  s.signedIn(alex, { accessToken: "t", expiresAt: Date.now() + 3600_000 });
+  s.rememberCellar("sheet-1");
+  s.forgetCellar();
+  assert.equal(s.cellarId(), null);
+});
+
+test("unreadable stored data starts fresh instead of breaking the app", () => {
+  const storage = fakeStorage();
+  storage.setItem("wijnkelder.session", "{not json");
+  assert.equal(createSession(storage).account(), null);
+});

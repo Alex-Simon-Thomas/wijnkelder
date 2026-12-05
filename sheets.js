@@ -1,0 +1,171 @@
+// The kelder sheet's layout, and the conversion between its rows and wines.
+// Pure functions only: no Google calls, so Node's test runner can check them.
+
+export const CELLAR_TITLE = "Wijnkelder";
+export const SCHEMA_VERSION = 1;
+
+export const TABS = {
+  wines: "Wijnen",
+  scores: "Scores",
+  opened: "Geopend",
+  settings: "Instellingen",
+};
+
+// Wijnen columns: the code name and the Dutch header the person sees in the sheet.
+// Rows are read by header, so a person may reorder columns in the sheet.
+export const WINE_COLUMNS = [
+  { key: "id", header: "id", kind: "text" },
+  { key: "producer", header: "producent", kind: "text" },
+  { key: "name", header: "naam", kind: "text" },
+  { key: "vintage", header: "jaargang", kind: "int" },
+  { key: "wineType", header: "type", kind: "wineType" },
+  { key: "grapes", header: "druiven", kind: "list" },
+  { key: "country", header: "land", kind: "text" },
+  { key: "region", header: "regio", kind: "text" },
+  { key: "stock", header: "voorraad", kind: "int" },
+  { key: "description", header: "beschrijving", kind: "text" },
+  { key: "tastingNotes", header: "proefnotities", kind: "text" },
+  { key: "pairings", header: "gerechten", kind: "list" },
+  { key: "drinkFrom", header: "drinken vanaf", kind: "int" },
+  { key: "drinkTo", header: "drinken tot", kind: "int" },
+  { key: "price", header: "prijs", kind: "number" },
+  { key: "shop", header: "winkel", kind: "text" },
+  { key: "occasion", header: "cadeau of gelegenheid", kind: "text" },
+  { key: "added", header: "toegevoegd", kind: "text" },
+];
+
+export const HEADERS = {
+  [TABS.wines]: WINE_COLUMNS.map((c) => c.header),
+  [TABS.scores]: ["wijn", "persoon", "sterren", "notitie", "datum"],
+  [TABS.opened]: ["wijn", "datum", "persoon"],
+  [TABS.settings]: ["sleutel", "waarde"],
+};
+
+// Type in code (matches the bottle ids in icons/bottles.svg) and in the sheet.
+export const WINE_TYPES = {
+  red: "rood",
+  white: "wit",
+  rose: "rosé",
+  sparkling: "bubbels",
+  dessert: "dessert",
+};
+
+const LIST_SEPARATOR = "; ";
+
+export function newWineId() {
+  return crypto.randomUUID();
+}
+
+const isBlank = (v) => v === undefined || v === null || String(v).trim() === "";
+
+function parseCell(value, kind) {
+  if (kind === "list") {
+    return isBlank(value) ? [] : String(value).split(";").map((s) => s.trim()).filter(Boolean);
+  }
+  if (isBlank(value)) return null;
+  if (kind === "int" || kind === "number") {
+    const n = typeof value === "number" ? value : Number(String(value).trim().replace(",", "."));
+    if (!Number.isFinite(n)) return null;
+    return kind === "int" ? Math.trunc(n) : n;
+  }
+  if (kind === "wineType") {
+    const text = String(value).trim().toLowerCase();
+    const found = Object.entries(WINE_TYPES).find(([code, dutch]) => text === dutch || text === code);
+    return found ? found[0] : null;
+  }
+  return String(value).trim();
+}
+
+function formatCell(value, kind) {
+  if (kind === "list") return (value ?? []).join(LIST_SEPARATOR);
+  if (value === null || value === undefined) return "";
+  if (kind === "wineType") return WINE_TYPES[value] ?? "";
+  return value;
+}
+
+// Header text to column index, ignoring case and surrounding spaces.
+function columnIndex(header) {
+  const index = new Map();
+  header.forEach((h, i) => {
+    const key = String(h ?? "").trim().toLowerCase();
+    if (key && !index.has(key)) index.set(key, i);
+  });
+  return index;
+}
+
+// One sheet row to a wine. A missing column reads as empty.
+export function wineFromRow(row, header = HEADERS[TABS.wines]) {
+  const index = columnIndex(header);
+  const wine = {};
+  for (const col of WINE_COLUMNS) {
+    const i = index.get(col.header);
+    wine[col.key] = parseCell(i === undefined ? undefined : row[i], col.kind);
+  }
+  wine.stock ??= 0;
+  return wine;
+}
+
+// A wine to a sheet row, in the order of the sheet's own header.
+// Columns the app doesn't know stay empty; only write a row back over the columns the app owns.
+export function wineToRow(wine, header = HEADERS[TABS.wines]) {
+  if (!wine.id) throw new Error("A wine needs an id before it is written");
+  const byHeader = new Map(WINE_COLUMNS.map((c) => [c.header, c]));
+  return header.map((h) => {
+    const col = byHeader.get(String(h ?? "").trim().toLowerCase());
+    return col ? formatCell(wine[col.key], col.kind) : "";
+  });
+}
+
+// The Wijnen tab's values (header first) to wines. Each wine carries `row`, its 1-based sheet
+// row, for later updates. Empty rows are skipped. A row typed into the sheet by hand has no id:
+// it gets a new one with `idIsNew: true`, and the caller writes it back so the id stays stable.
+export function rowsToWines(values) {
+  if (!values?.length) return [];
+  const [header, ...rows] = values;
+  const wines = [];
+  rows.forEach((row, i) => {
+    if (!row?.some((cell) => !isBlank(cell))) return;
+    const wine = wineFromRow(row, header);
+    wine.row = i + 2;
+    if (!wine.id) {
+      wine.id = newWineId();
+      wine.idIsNew = true;
+    }
+    wines.push(wine);
+  });
+  return wines;
+}
+
+export function bottleCount(wines) {
+  return wines.reduce((sum, w) => sum + Math.max(0, w.stock ?? 0), 0);
+}
+
+// The body for Sheets' spreadsheets.create: the four tabs, each with a frozen header row,
+// and the schema version in Instellingen. One call creates the whole kelder.
+export function newCellarRequest() {
+  const cell = (v) => ({ userEnteredValue: typeof v === "number" ? { numberValue: v } : { stringValue: v } });
+  const rowsFor = (title) =>
+    title === TABS.settings ? [HEADERS[title], ["versie", SCHEMA_VERSION]] : [HEADERS[title]];
+  return {
+    properties: { title: CELLAR_TITLE, locale: "nl_NL" },
+    sheets: Object.values(TABS).map((title) => ({
+      properties: { title, gridProperties: { frozenRowCount: 1 } },
+      data: [{ startRow: 0, startColumn: 0, rowData: rowsFor(title).map((r) => ({ values: r.map(cell) })) }],
+    })),
+  };
+}
+
+// Which of the four tabs a spreadsheet (Sheets API metadata) lacks. Empty means it is a kelder.
+export function missingTabs(spreadsheet) {
+  const present = new Set((spreadsheet?.sheets ?? []).map((s) => s.properties?.title));
+  return Object.values(TABS).filter((t) => !present.has(t));
+}
+
+// The Instellingen tab's values to an object: { versie: 1, ... }.
+export function settingsFromRows(values) {
+  const settings = {};
+  for (const [key, value] of (values ?? []).slice(1)) {
+    if (!isBlank(key)) settings[String(key).trim()] = value ?? "";
+  }
+  return settings;
+}

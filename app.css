@@ -92,3 +92,53 @@ body {
 }
 
 .muted { color: var(--muted); font-size: 0.875rem; }
+
+.head-text { flex: 1; min-width: 0; }
+.meta { color: var(--muted); font-size: 0.85rem; margin: 2px 0 0; }
+
+h2 { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.35rem; }
+h1:focus, h2:focus { outline: none; }
+.lead { font-size: 1.05rem; }
+.small { font-size: 0.8rem; }
+.busy { color: var(--muted); padding: 2rem 0; text-align: center; }
+
+a { color: var(--accent); }
+
+.btn {
+  display: block; width: 100%; margin: 0.75rem 0; padding: 12px 16px;
+  font: inherit; font-weight: 600; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--accent);
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
+.link { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.links { text-align: center; color: var(--muted); font-size: 0.875rem; margin-top: 1.5rem; }
+
+.icon-btn {
+  display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
+  background: none; border: 0; border-radius: 10px; color: var(--muted); cursor: pointer;
+}
+.icon-btn.back { font-size: 2rem; line-height: 1; color: var(--accent); }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0.75rem 0; }
+.card p { margin: 0.25rem 0; }
+.card .btn { margin-bottom: 0.25rem; }
+.empty { display: flex; gap: 16px; align-items: flex-start; }
+.empty .bottle { flex-shrink: 0; margin-top: 4px; }
+.error p { color: var(--ink); }
+.rows > div { display: flex; flex-direction: column; padding: 6px 0; }
+.rows > div + div { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 12px; }
+
+.choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%;
+  margin: 0.6rem 0; padding: 14px 16px; text-align: left; font: inherit; cursor: pointer;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+}
+.choice b { color: var(--accent); font-weight: 600; }
+.choice span { color: var(--muted); font-size: 0.875rem; }
+.choice:disabled { cursor: default; opacity: 0.6; }
+
+/* Plain text pages: privacy and voorwaarden. */
+.page h2 { margin-top: 1.4rem; }
+.page li { margin: 0.3rem 0; }
