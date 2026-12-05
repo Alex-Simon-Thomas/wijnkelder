@@ -155,14 +155,12 @@ const APP_ID = "285089346931";
 const GAPI_SRC = "https://apis.google.com/js/api.js";
 
 let pickerReady;
-// Call at startup, like loadGis, so the picker opens at once on the tap.
+// Call when the choice screen shows, so the picker opens at once on the tap.
 export function loadPicker() {
-  pickerReady ??= new Promise((resolve, reject) => {
-    const failed = () => {
-      pickerReady = undefined; // try again on the next tap
-      reject(new AppError("offline", "Google Picker did not load"));
-    };
-    const loadPickerModule = () => window.gapi.load("picker", { callback: resolve, onerror: failed });
+  if (pickerReady) return pickerReady;
+  const loading = new Promise((resolve, reject) => {
+    const failed = () => reject(new AppError("offline", "Google Picker did not load"));
+    const loadPickerModule = () => gapi.load("picker", { callback: resolve, onerror: failed });
     if (window.gapi) return loadPickerModule();
     const script = document.createElement("script");
     script.src = GAPI_SRC;
@@ -174,7 +172,11 @@ export function loadPicker() {
     };
     document.head.append(script);
   });
-  return pickerReady;
+  pickerReady = loading;
+  loading.catch(() => {
+    if (pickerReady === loading) pickerReady = undefined; // try again on the next tap
+  });
+  return loading;
 }
 
 // Opens Google's file picker on Google Sheets files, shared ones first, and resolves with the

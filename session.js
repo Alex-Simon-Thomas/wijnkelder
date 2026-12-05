@@ -41,12 +41,6 @@ export function createSession(storage, now = () => Date.now()) {
       if (!account) throw new Error("Remember a kelder only when signed in");
       update({ cellars: { ...cellars, [account.email]: cellarId } });
     },
-    forgetCellar() {
-      const { account, cellars = {} } = read();
-      if (!account) return;
-      const { [account.email]: _gone, ...rest } = cellars;
-      update({ cellars: rest });
-    },
     signedOut() {
       update({ account: null, token: null });
     },

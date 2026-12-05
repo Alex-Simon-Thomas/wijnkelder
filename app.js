@@ -53,6 +53,12 @@ function showSignIn() {
     ${LEGAL}`);
 }
 
+// An error card with one way forward (the `retry` action, so set retryAction first).
+function problemCard(message, label, { primary = false } = {}) {
+  return `<section class="card error" role="alert"><p tabindex="-1">${esc(message)}</p>
+    <button class="btn${primary ? " primary" : ""}" data-action="retry">${label}</button></section>`;
+}
+
 // How to start: a new kelder, or the partner's. With `problem` (the remembered kelder can't be
 // opened any more) it says so first, and offers to try that kelder again.
 function showChoose(problem = "") {
@@ -60,9 +66,7 @@ function showChoose(problem = "") {
   loadPicker().catch(() => {}); // ready before the tap; the tap retries if this failed
   show(`${header()}
     ${problem
-      ? `<section class="card error" role="alert"><p tabindex="-1">${esc(problem)}</p>
-        <button class="btn" data-action="retry">Opnieuw proberen</button></section>
-        <p>Of kies een andere kelder:</p>`
+      ? `${problemCard(problem, "Opnieuw proberen")}<p>Of kies een andere kelder:</p>`
       : `<h2 tabindex="-1">${name ? `Hoi ${esc(name)}` : "Welkom"}</h2>
         <p>Hoe wil je beginnen?</p>`}
     <button class="choice" data-action="new-cellar"><b>Nieuwe kelder</b><span>Maakt een sheet "Wijnkelder" in je eigen Google Drive.</span></button>
@@ -281,7 +285,13 @@ const MESSAGES = {
   expired: "Je verbinding met Google is verlopen. Log even opnieuw in.",
   offline: "Geen verbinding. Controleer je internet en probeer het opnieuw.",
   "not-found": "Je kelder kan niet worden geopend. Misschien is de sheet verwijderd of staat hij in de prullenbak van Google Drive, of is hij niet meer met je gedeeld. Haal hem terug, vraag je partner hem opnieuw te delen, of kies een andere kelder.",
-  "not-a-cellar": "Deze sheet is geen Wijnkelder: de tabbladen Wijnen, Scores, Geopend en Instellingen ontbreken. Kies de sheet die je partner met je deelde.",
+  "not-a-cellar": "Deze sheet is geen Wijnkelder: de tabbladen Wijnen, Scores, Geopend en Instellingen ontbreken.",
+};
+
+// A sheet just picked in the file picker that can't be used as the kelder.
+const PICK_MESSAGES = {
+  "not-found": "Deze sheet kan niet worden geopend. Misschien staat hij in de prullenbak van Google Drive.",
+  "not-a-cellar": MESSAGES["not-a-cellar"],
   unknown: "Er ging iets mis bij Google. Probeer het zo opnieuw.",
 };
 
@@ -294,7 +304,7 @@ function showError(err, retry) {
   retryAction = retry;
   if (code === "not-found" || code === "not-a-cellar") {
     cellar = null;
-    return showChoose(MESSAGES["not-found"]);
+    return showChoose(MESSAGES[code]);
   }
   const signedIn = Boolean(session.account());
   const retryLabel = ["cancelled", "popup-blocked", "no-drive-access", "expired"].includes(code) ? "Opnieuw inloggen" : "Opnieuw proberen";
@@ -445,11 +455,10 @@ async function partnerCellar() {
     try {
       cellar = await readCellar(token, id);
     } catch (err) {
-      if (err.code !== "not-a-cellar") throw err;
+      if (!PICK_MESSAGES[err.code]) throw err;
       retryAction = partnerCellar;
       return show(`${header()}
-        <section class="card error" role="alert"><p tabindex="-1">${esc(MESSAGES["not-a-cellar"])}</p>
-        <button class="btn primary" data-action="retry">Andere sheet kiezen</button></section>
+        ${problemCard(`${PICK_MESSAGES[err.code]} Kies de sheet die je partner met je deelde.`, "Andere sheet kiezen", { primary: true })}
         <p class="links"><button class="link" data-action="choose">Terug</button></p>`);
     }
     session.rememberCellar(id);
@@ -506,8 +515,9 @@ const actions = {
   },
 };
 
-// Sign-in taps may always start over: if Google never reports a closed popup, they'd stay locked.
-const SIGN_IN = new Set(["sign-in", "reconnect", "retry"]);
+// Taps that open a Google window may always start over: if Google never reports a closed popup
+// or picker, they'd stay locked.
+const SIGN_IN = new Set(["sign-in", "reconnect", "retry", "partner-cellar"]);
 let busy = false;
 
 // One tap at a time: no second kelder or second wine from a double tap. Screen changes are never

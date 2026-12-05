@@ -51,12 +51,12 @@ test("signing out keeps the kelder for when the same account signs back in", () 
   assert.equal(s.cellarId(), null);
 });
 
-test("a missing kelder can be forgotten", () => {
+test("picking another kelder replaces the remembered one", () => {
   const s = createSession(fakeStorage());
   s.signedIn(alex, { accessToken: "t", expiresAt: Date.now() + 3600_000 });
   s.rememberCellar("sheet-1");
-  s.forgetCellar();
-  assert.equal(s.cellarId(), null);
+  s.rememberCellar("sheet-2");
+  assert.equal(s.cellarId(), "sheet-2");
 });
 
 test("unreadable stored data starts fresh instead of breaking the app", () => {
