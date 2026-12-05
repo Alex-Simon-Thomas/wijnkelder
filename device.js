@@ -1,5 +1,5 @@
-// What this phone keeps for itself, apart from who is signed in: the theme, and whether the install
-// hint was closed. Takes the storage as an argument so Node can test it with a stand-in.
+// What this phone keeps for itself, apart from who is signed in: the theme, whether the install
+// hint was closed, and the kelders whose Startkaart was hidden. Takes the storage as an argument so Node can test it with a stand-in.
 
 // The themes of app.css, in the order Instellingen lists them. "auto" follows the phone: light, or
 // warm-dark. `colour` is the theme's background, for the browser's own bar.
@@ -13,6 +13,7 @@ export const THEMES = [
 
 const THEME_KEY = "wijnkelder.theme";
 const HINT_KEY = "wijnkelder.installHintClosed";
+const START_CARD_KEY = "wijnkelder.startCardHidden."; // + the kelder's id
 const isTheme = (key) => THEMES.some((t) => t.key === key);
 
 // A blocked or full storage only means the choice isn't remembered.
@@ -41,6 +42,11 @@ export function createDevice(storage) {
     },
     hintClosed: () => get(HINT_KEY) === "1",
     closeHint: () => set(HINT_KEY, "1"),
+    // Verbergen on the Startkaart counts for one kelder: another kelder on this phone still shows it.
+    startCardHidden: (cellarId) => Boolean(cellarId) && get(START_CARD_KEY + cellarId) === "1",
+    hideStartCard(cellarId) {
+      if (cellarId) set(START_CARD_KEY + cellarId, "1");
+    },
   };
 }
 

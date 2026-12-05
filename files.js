@@ -24,6 +24,7 @@ self.APP_FILES = [
   "offline.js",
   "gemini.js",
   "device.js",
+  "start-card.js",
   "theme.js",
   "errors.js",
   "values.js",

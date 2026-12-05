@@ -6,11 +6,12 @@ import {
 import { scoresFor, ownScore, openedFor, finishedWines } from "./tasting.js";
 import { storedLine, isOnline } from "./offline.js";
 import { isInstalled } from "./device.js";
+import { startSteps, showsStartCard } from "./start-card.js";
 import {
   esc, bottles, dateLabel, starText, priceText, drinkingWindowText, header, backHeader, nav, bottleIcon, fieldRow, textBlock,
 } from "./html.js";
 import {
-  state, app, device, show, takeNotice, endEdit, me, nameOf, people, thisYear,
+  state, app, session, device, show, takeNotice, endEdit, me, nameOf, people, thisYear, geminiKey,
 } from "./state.js";
 import { LIST, PLACE, listOf } from "./places.js";
 
@@ -66,11 +67,48 @@ function wineCard(wine, { from = LIST.cellar, foot, extra = "" } = {}) {
     <span class="foot">${esc(footText)}</span>${scores ? `<span class="stars-short">${esc(scores)}</span>` : ""}</span></button>${extra}</article>`;
 }
 
+// ---- Startkaart ----
+
+// The Startkaart's steps, or null when it doesn't show.
+function startCardSteps() {
+  const steps = startSteps(state.cellar, { me: me(), hasKey: Boolean(geminiKey()) });
+  const shown = showsStartCard(steps, {
+    offline: Boolean(state.offlineSince),
+    hidden: device.startCardHidden(session.cellarId()),
+  });
+  return shown ? steps : null;
+}
+
+// The first steps for a new kelder, each open one a button to the screen that does it. `full` on an
+// empty kelder (in place of the empty-kelder card); small above the list once there are wines,
+// with only the open steps.
+function startCardHtml(steps, { full }) {
+  const done = steps.filter((s) => s.done).length;
+  const rows = steps.map((step, i) => {
+    if (step.done) {
+      return full ? `<li class="step done"><span class="mark" aria-hidden="true">✓</span>
+        <span class="txt"><b>${esc(step.label)}</b></span><span class="sr">, gedaan</span></li>` : "";
+    }
+    return `<li><button class="step" data-action="${step.action}"><span class="mark" aria-hidden="true">${i}</span>
+      <span class="txt"><b>${esc(step.label)}</b>${full && step.detail ? `<span>${esc(step.detail)}</span>` : ""}</span>
+      <span class="go" aria-hidden="true">›</span></button></li>`;
+  }).join("");
+  return `<section class="card start${full ? "" : " small"}" aria-labelledby="start-title">
+    <div class="start-head"><h2 id="start-title"${full ? ` tabindex="-1"` : ""}>Aan de slag</h2>
+      <span class="muted small">${done} van ${steps.length} gedaan</span></div>
+    <ol class="start-steps">${rows}</ol>
+    <p class="start-hide"><button class="link" data-action="start-hide" aria-label="Startkaart verbergen">Verbergen</button></p></section>`;
+}
+
 // ---- Kelder ----
 
 function listHtml() {
   const { cellar, view } = state;
   const top = takeNotice();
+  if (!cellar.wines.length) {
+    const steps = startCardSteps();
+    if (steps) return top + startCardHtml(steps, { full: true });
+  }
   if (!cellar.wines.some(inStock)) {
     const finished = cellar.wines.length > 0;
     return `${top}<section class="card empty">${bottleIcon("red", 30, 80)}
@@ -113,8 +151,9 @@ export function showCellar() {
         autocomplete="off" value="${esc(view.query)}">
       <div class="chips" role="group" aria-label="Filter">${chipsHtml()}</div>`
     : "";
+  const steps = cellar.wines.length ? startCardSteps() : null;
   show(`${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true })}
-    ${offlineLine()}${installHint()}${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
+    ${offlineLine()}${installHint()}${steps ? startCardHtml(steps, { full: false }) : ""}${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
 }
 
 // Search and chips redraw only the list, so the keyboard stays open while typing.

@@ -67,3 +67,18 @@ test("installed means opened from the home screen, on Android or iPhone", () => 
   assert.equal(isInstalled({ matchMedia: () => ({ matches: true }), navigator: {} }), true);
   assert.equal(isInstalled({ matchMedia: () => ({ matches: false }), navigator: { standalone: true } }), true);
 });
+
+test("Verbergen on the Startkaart counts for that kelder only, and stays", () => {
+  const storage = fakeStorage();
+  assert.equal(createDevice(storage).startCardHidden("kelder-a"), false);
+  createDevice(storage).hideStartCard("kelder-a");
+  assert.equal(createDevice(storage).startCardHidden("kelder-a"), true);
+  assert.equal(createDevice(storage).startCardHidden("kelder-b"), false);
+});
+
+test("without a kelder id nothing is hidden or stored", () => {
+  const storage = fakeStorage();
+  createDevice(storage).hideStartCard(undefined);
+  assert.equal(createDevice(storage).startCardHidden(undefined), false);
+  assert.equal(createDevice(storage).startCardHidden("undefined"), false);
+});

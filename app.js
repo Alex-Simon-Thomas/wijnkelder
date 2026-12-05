@@ -15,7 +15,7 @@ import {
 } from "./writes.js";
 import { enrichWine, saveKey } from "./gemini-flow.js";
 import { createTapLock, ENRICH } from "./taps.js";
-import { LIST, PLACE, listOf } from "./places.js";
+import { LIST, PLACE, KEY_FROM, listOf } from "./places.js";
 
 // Registers the service worker so the app opens with no signal.
 // updateViaCache "none": the update check skips the HTTP cache for sw.js and files.js.
@@ -37,7 +37,7 @@ const actions = {
   "partner-cellar": partnerCellar,
   choose: () => showChoose(),
   retry: () => state.retry?.(),
-  settings: showSettings,
+  settings: () => showSettings(),
   // Terug from a wine goes to the list it was opened from; from Instellingen, to the Kelder list.
   back: toList(() => showList(state.place.name === PLACE.wine ? listOf(state.place) : LIST.cellar)),
   wine: (button) => {
@@ -67,6 +67,13 @@ const actions = {
     button.closest(".hint").remove();
   },
   "key-setup": (button) => showKeySetup({ from: button.dataset.from }),
+  // The Startkaart's open steps (Toevoegen is nav-add), and Verbergen for this kelder on this phone.
+  "start-key": () => showKeySetup({ from: KEY_FROM.cellar }),
+  "start-share": () => showSettings({ focusShare: true }),
+  "start-hide": () => {
+    device.hideStartCard(session.cellarId());
+    showCellar();
+  },
   "key-skip": () => showCellar(),
   "key-cancel": (button) => leaveKeySetup(button.dataset.from),
   "dup-add": addToExisting,

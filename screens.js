@@ -72,7 +72,8 @@ function geminiRow() {
     <button class="link" data-action="key-setup" data-from="${KEY_FROM.settings}">${key || unknown ? "Vervangen" : "Toevoegen"}</button></div>`;
 }
 
-export function showSettings() {
+// `focusShare`: opened from the Startkaart, so it goes straight to "Deel met je partner".
+export function showSettings({ focusShare = false } = {}) {
   const { cellar } = state;
   const account = session.account();
   const id = session.cellarId();
@@ -86,13 +87,14 @@ export function showSettings() {
       <div><label class="muted small" for="theme">Thema op deze telefoon</label>
         <select id="theme">${THEMES.map((t) => `<option value="${t.key}"${t.key === theme ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select></div>
     </section>
-    ${id ? `<section class="card">
-      <h2>Deel met je partner</h2>
+    ${id ? `<section class="card" id="share">
+      <h2 tabindex="-1">Deel met je partner</h2>
       <p>Tik in Google Sheets op Delen en voeg het Google-adres van je partner toe als bewerker. Je partner kiest daarna in de app <b>Kelder van partner openen</b>.</p>
       <a class="btn" href="${esc(sheetUrl(id))}" target="_blank" rel="noopener">Openen in Google Sheets</a>
     </section>` : ""}
     <button class="btn" data-action="sign-out">Afmelden</button>
     ${LEGAL}`);
+  if (focusShare) app.querySelector("#share h2")?.focus();
 }
 
 // ---- Gemini-sleutel ----
@@ -122,8 +124,8 @@ export function showKeySetup({ from = KEY_FROM.newCellar, error = "" } = {}) {
   if (error) app.querySelector("#f-key").focus();
 }
 
-// Leaves the key screen for where it was opened from: Toevoegen, Instellingen, or after Nieuwe kelder
-// the Kelder list. `savedLine` says the key was saved, on the screen that comes next.
+// Leaves the key screen for where it was opened from: Toevoegen, Instellingen, or (after Nieuwe kelder
+// or from the Startkaart) the Kelder list. `savedLine` says the key was saved, on the screen that comes next.
 export function leaveKeySetup(from, savedLine = "") {
   if (from === KEY_FROM.add) {
     if (savedLine) state.enrich.note = { kind: "ok", text: `${savedLine} Tik op Aanvullen.` };
