@@ -5,6 +5,6 @@ if ("serviceWorker" in navigator) {
     () => navigator.serviceWorker.ready.then(() => {
       document.getElementById("offline-state").textContent = "Klaar om offline te gebruiken.";
     }),
-    (err) => console.error("Service worker kon niet registreren", err),
+    (err) => console.error("Service worker failed to register", err),
   );
 }
