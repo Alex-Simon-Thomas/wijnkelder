@@ -88,6 +88,8 @@ async function call(url, token, { method = "GET", body } = {}) {
   if (response.ok) return response.json();
   if (response.status === 401) throw new AppError("expired");
   // drive.file answers 404 for a deleted sheet and 403 for one the app may no longer open.
+  // A write refused on a sheet that was just read: shared to look at only, not to edit.
+  if (response.status === 403 && method !== "GET" && url.startsWith(`${SHEETS}/`)) throw new AppError("read-only", "HTTP 403");
   if (response.status === 404 || response.status === 403) throw new AppError("not-found", `HTTP ${response.status}`);
   throw new AppError("unknown", `HTTP ${response.status}`);
 }

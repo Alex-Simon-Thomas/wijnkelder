@@ -89,6 +89,14 @@ test("undo gives the bottle back and removes the Geopend row", () => {
   assert.deepEqual(plan.requests[1].deleteDimension.range, { sheetId: 33, dimension: "ROWS", startIndex: 2, endIndex: 3 });
 });
 
+test("undo without a matching Geopend row adds no bottle: it was undone already", () => {
+  const opened = { wineId: "a", date: "2026-12-05", person: ALEX };
+  const fresh = sheet({ wines: [wine("a", 3)], opened: [["a", "2026-12-05", SANNE], ["a", "2026-12-04", ALEX]] });
+  const plan = undoOpenPlan(fresh, opened);
+  assert.equal(plan.stock, 3);
+  assert.deepEqual(plan.requests, []);
+});
+
 test("undo counts from the fresh voorraad, so a bottle added on the other phone meanwhile stays", () => {
   const fresh = sheet({ wines: [wine("a", 4)], opened: [["a", "2026-12-05", ALEX]] });
   assert.equal(undoOpenPlan(fresh, { wineId: "a", date: "2026-12-05", person: ALEX }).stock, 5);
@@ -103,11 +111,8 @@ test("undo removes only one of two bottles opened today, the last one, and never
   assert.equal(plan.requests[1].deleteDimension.range.startIndex, 3, "row 4, Alex's second");
 });
 
-test("undo still returns the bottle when its Geopend row was already removed by hand", () => {
+test("undo of a wine that is gone is null", () => {
   const fresh = sheet({ wines: [wine("a", 0)] });
-  const plan = undoOpenPlan(fresh, { wineId: "a", date: "2026-12-05", person: ALEX });
-  assert.equal(plan.requests.length, 1);
-  assert.equal(plan.stock, 1);
   assert.equal(undoOpenPlan(fresh, { wineId: "zz", date: "2026-12-05", person: ALEX }), null);
 });
 

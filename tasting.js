@@ -147,19 +147,18 @@ export function openBottlePlan(fresh, { wineId, me, date }) {
 
 // Undo, planned on a fresh read: voorraad +1 and the Geopend row removed (the last one that
 // matches, in case the same person opened two bottles of it today). Null when the wine is gone.
+// Without a matching Geopend row the bottle is already back: no requests, so it is never added twice.
 export function undoOpenPlan(fresh, opened) {
   const wine = fresh.wines.find((w) => w.id === opened.wineId);
   if (!wine) return null;
-  const stock = wine.stock + 1;
   const row = fresh.opened
     .filter((o) => o.wineId === opened.wineId && o.date === opened.date && sameEmail(o.person, opened.person))
     .at(-1)?.row;
+  if (!row) return { stock: wine.stock, requests: [] };
+  const stock = wine.stock + 1;
   return {
     stock,
-    requests: [
-      ...stockRequests(fresh, wine, stock),
-      ...(row ? [deleteRowRequest(fresh.sheetIds[TABS.opened], row)] : []),
-    ],
+    requests: [...stockRequests(fresh, wine, stock), deleteRowRequest(fresh.sheetIds[TABS.opened], row)],
   };
 }
 

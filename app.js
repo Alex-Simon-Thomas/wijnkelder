@@ -34,13 +34,14 @@ let draft = null; // what was typed on Toevoegen and not saved yet
 let pending = null; // { wine } waiting on the duplicate question
 let notice = ""; // a short line above the list after a save
 let current = { name: "cellar" }; // the screen a write returns to: cellar, wine (with id and from), finished
-let editing = null; // { id, before } while Bewerken is open
+let editing = null; // { id, before, adding } while Bewerken is open; `adding` is Toevoegen's unsaved wine
 let scoreDraft = null; // { wineId, stars, note } while you set your score
 let undo = null; // { opened, title, timer } for a few seconds after Fles open (timer set once it shows)
 
 const UNDO_MS = 8000;
 let enrichNote = null; // { kind: "ok" | "error" | "need-key", code, text } under Aanvullen
 let enriched = {}; // the form values the last Aanvullen filled in, to tell them from what was typed
+let enrichRun = 0; // goes up when the wine on Toevoegen is saved or dropped: a late answer is for no one
 
 const thisYear = () => new Date().getFullYear();
 const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local time
@@ -266,7 +267,7 @@ function chipsHtml() {
 
 function showKelder() {
   current = { name: "cellar" };
-  editing = null;
+  endEdit();
   const { bottles: n, drinkNow } = cellarSummary(cellar.wines, thisYear());
   const tools = cellar.wines.some(inStock)
     ? `<input class="search" id="search" type="search" placeholder="Zoek wijn of gerecht…" aria-label="Zoek in je kelder"
@@ -418,16 +419,19 @@ async function enrichWine() {
   }
   app.querySelector("#enrich-status").textContent = "Gemini vult de wijn aan, dat kan even duren…";
   app.querySelector("#enrich-form + .note, #enrich-form + .card.error")?.remove(); // the previous answer's line
+  const run = enrichRun;
   let result;
   try {
     result = await enrich(key, text, { year: thisYear() });
   } catch (err) {
     result = { err };
   }
-  // Screens stay free while Gemini answers. Only Toevoegen takes the answer: never Bewerken.
-  if (editing) return;
+  // Screens stay free while Gemini answers. Only Toevoegen takes the answer: never Bewerken, and
+  // never the next wine when this one was saved meanwhile.
+  if (editing || run !== enrichRun) return;
   const onAdd = Boolean(app.querySelector("#enrich-form"));
   const typed = (onAdd && typedOnAdd()) || draft;
+  if (!typed) return;
   if (result.err) {
     const code = logGeminiError(result.err);
     enrichNote = { kind: "error", code, text: GEMINI_MESSAGES[code] };
@@ -557,7 +561,7 @@ function showWine(id, from = "cellar") {
   const wine = cellar?.wines.find((w) => w.id === id);
   if (!wine) return from === "finished" ? showFinished() : showKelder();
   current = { name: "wine", id, from };
-  editing = null;
+  endEdit();
   const opened = openedFor(cellar.opened, wine.id);
   const where = [wine.wineType ? typeLabel(wine.wineType) : null, wine.region, wine.country].filter(Boolean).join(" · ");
   const top = noticeHtml();
@@ -624,7 +628,7 @@ function endUndo() {
 
 function showFinished() {
   current = { name: "finished" };
-  editing = null;
+  endEdit();
   const wines = finishedWines(cellar.wines, cellar.opened);
   const top = noticeHtml();
   const cards = wines.map((wine) => {
@@ -698,6 +702,7 @@ const MESSAGES = {
   "no-drive-access": "Wijnkelder heeft toegang tot Google Drive nodig om je kelder te bewaren. Vink die toegang aan als Google erom vraagt.",
   expired: "Je verbinding met Google is verlopen. Log even opnieuw in.",
   offline: "Geen verbinding. Controleer je internet en probeer het opnieuw.",
+  "read-only": "Je mag deze kelder alleen bekijken. Vraag de eigenaar om je in Google Sheets bewerker van de sheet te maken en probeer het dan opnieuw.",
   "not-found": "Je kelder kan niet worden geopend. Misschien is de sheet verwijderd of staat hij in de prullenbak van Google Drive, of is hij niet meer met je gedeeld. Haal hem terug, vraag je partner hem opnieuw te delen, of kies een andere kelder.",
   "not-a-cellar": "Deze sheet is geen Wijnkelder: de tabbladen Wijnen, Scores, Geopend en Instellingen ontbreken.",
 };
@@ -715,7 +720,9 @@ const PICK_MESSAGES = {
 function showError(err, retry) {
   const code = err instanceof AppError && MESSAGES[err.code] ? err.code : "unknown";
   if (code === "unknown") console.error(err);
-  retryAction = retry;
+  // The write landed and only the read after it failed: the retry reads, it never writes again.
+  const landed = Boolean(err?.afterWrite);
+  retryAction = landed ? () => openCellar() : retry;
   if (code === "not-found" || code === "not-a-cellar") {
     cellar = null;
     offlineStore.clear(); // a kelder that can't be opened any more doesn't open offline either
@@ -729,6 +736,7 @@ function showError(err, retry) {
     : signedIn ? `<p class="links"><button class="link" data-action="sign-out">Afmelden</button></p>` : LEGAL;
   show(`${header()}
     <section class="card error" role="alert">
+      ${landed ? `<p>Je wijziging is opgeslagen, maar je kelder kon daarna niet opnieuw worden gelezen.</p>` : ""}
       <p>${esc(MESSAGES[code])}</p>
       <button class="btn primary" data-action="retry">${retryLabel}</button>
     </section>
@@ -753,12 +761,19 @@ async function tokenFromTap() {
 
 // Rows typed into the sheet by hand got an id on reading; write it back so it stays the same.
 // Best effort: if it fails, the next read tries again. Without an id column there's nowhere to keep it.
+// The rows are read again just before, and an id is only written onto a row that still holds the same
+// wine, so a sheet sorted or trimmed on the other phone never gets an id in another wine's row.
 async function keepIds(token) {
-  const fresh = cellar.wines.filter((w) => w.idIsNew);
-  if (!fresh.length || !cellRange(cellar.header, "id", 2)) return;
+  const unkept = cellar.wines.filter((w) => w.idIsNew);
+  if (!unkept.length || !cellRange(cellar.header, "id", 2)) return;
   try {
-    await updateWineCells(token, session.cellarId(), cellar.header, fresh.map((w) => ({ row: w.row, key: "id", value: w.id })));
-    fresh.forEach((w) => delete w.idIsNew);
+    const fresh = adoptIds(await readTabs(token, session.cellarId(), [TABS.wines], cellar.sheetIds), cellar.wines);
+    const ids = new Set(unkept.map((w) => w.id));
+    const rows = fresh.wines.filter((w) => w.idIsNew && ids.has(w.id));
+    if (!rows.length) return;
+    await updateWineCells(token, session.cellarId(), fresh.header, rows.map((w) => ({ row: w.row, key: "id", value: w.id })));
+    const kept = new Set(rows.map((w) => w.id));
+    unkept.filter((w) => kept.has(w.id)).forEach((w) => delete w.idIsNew);
   } catch (err) {
     console.warn("Could not write wine ids back", err);
   }
@@ -807,14 +822,19 @@ async function openCellar(token = session.token(), next = showKelder) {
 }
 
 // After a write: read the kelder again and say what changed, on the screen the write came from.
-// From Toevoegen, the typed wine is forgotten and the whole list shows.
-async function saved(token, message, { list = false } = {}) {
-  await readAndKeep(token);
+// From Toevoegen (`list`), the typed wine is forgotten and the whole list shows. `wrote: false` when
+// nothing was written after all. A read that fails after a write is marked, so its retry only reads.
+async function saved(token, message, { list = false, wrote = true } = {}) {
+  if (list && wrote) forgetDraft();
+  try {
+    await readAndKeep(token);
+  } catch (err) {
+    if (wrote) err.afterWrite = true;
+    throw err;
+  }
   await keepIds(token);
   notice = message;
   if (list || current.name === "cellar") {
-    draft = null;
-    pending = null;
     view = { query: "", chip: "all" };
     return showKelder();
   }
@@ -837,9 +857,18 @@ async function write(busyText, retry, task, tabs = [TABS.wines]) {
   }
 }
 
+// The wine on Toevoegen is saved or dropped: forget what was typed, what Aanvullen filled in, and
+// any Aanvullen answer still on its way.
+function forgetDraft() {
+  draft = null;
+  pending = null;
+  enriched = {};
+  enrichRun += 1;
+}
+
 // The wine is no longer in the sheet (removed on the other phone): back to the list.
 async function wineGone(token) {
-  await saved(token, "Deze wijn staat niet meer in je kelder.", { list: true });
+  await saved(token, "Deze wijn staat niet meer in je kelder.", { list: true, wrote: false });
 }
 
 async function addWine(token, cols, wine) {
@@ -888,9 +917,8 @@ function saveEdit(values) {
       .map((key) => wineCellRequest(fresh.sheetIds[TABS.wines], fresh.header, now.row, key, wine[key]))
       .filter(Boolean);
     await applyRequests(token, session.cellarId(), requests.length ? [...requests, ...idRequests(fresh, now)] : []);
-    editing = null;
-    draft = null;
-    await saved(token, requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd.");
+    endEdit();
+    await saved(token, requests.length ? "Wijzigingen opgeslagen." : "Niets veranderd.", { wrote: requests.length > 0 });
   });
 }
 
@@ -899,14 +927,21 @@ function startEdit() {
   if (!wine) return showKelder();
   const values = wineToForm(wine);
   // Compare against the form's own reading of the wine, so an untouched field never counts as changed.
-  editing = { id: wine.id, before: wineFromForm(values, { year: thisYear(), minStock: 0 }).wine };
+  // Bewerken borrows the form: a wine typed on Toevoegen and not saved yet waits in `adding`.
+  editing = { id: wine.id, before: wineFromForm(values, { year: thisYear(), minStock: 0 }).wine, adding: draft };
   draft = null;
   showAdd(values);
 }
 
-function leaveEdit() {
+// Bewerken is over: the wine that was being typed on Toevoegen is the draft again.
+function endEdit() {
+  if (!editing) return;
+  draft = editing.adding ?? null;
   editing = null;
-  draft = null;
+}
+
+function leaveEdit() {
+  endEdit();
   showWine(current.id, current.from);
 }
 
@@ -917,7 +952,7 @@ function openBottle() {
   return write("De fles wordt geopend…", openBottle, async (token, fresh) => {
     const plan = openBottlePlan(fresh, { wineId: id, me: me(), date: today() });
     if (!plan) {
-      return fresh.wines.some((w) => w.id === id) ? saved(token, "Er zijn geen flessen meer van deze wijn.") : wineGone(token);
+      return fresh.wines.some((w) => w.id === id) ? saved(token, "Er zijn geen flessen meer van deze wijn.", { wrote: false }) : wineGone(token);
     }
     await applyRequests(token, session.cellarId(), plan.requests);
     undo = { opened: plan.opened, title: wineTitle(plan.wine) };
@@ -937,7 +972,8 @@ function undoOpen(opened = undo?.opened) {
     const plan = undoOpenPlan(fresh, opened);
     if (!plan) return wineGone(token);
     await applyRequests(token, session.cellarId(), plan.requests);
-    await saved(token, `Ongedaan gemaakt: weer ${bottles(plan.stock)}.`);
+    const undone = plan.requests.length > 0;
+    await saved(token, undone ? `Ongedaan gemaakt: weer ${bottles(plan.stock)}.` : `Deze fles stond al terug: ${bottles(plan.stock)}.`, { wrote: undone });
   }, [TABS.wines, TABS.opened]);
 }
 
@@ -1084,10 +1120,7 @@ const actions = {
   },
   "nav-cellar": () => (cellar ? showKelder() : start()),
   "nav-add": () => {
-    if (editing) {
-      editing = null;
-      draft = null;
-    }
+    if (editing) endEdit();
     showAdd();
   },
   "nav-wineAdvice": () => showSoon("wineAdvice", "Wat eten we", "Typ een gerecht en krijg wijnadvies uit je eigen kelder."),
@@ -1102,9 +1135,8 @@ const actions = {
     offlineStore.clear();
     offlineSince = null;
     cellar = null;
-    draft = null;
-    pending = null;
     editing = null;
+    forgetDraft();
     scoreDraft = null;
     endUndo();
     showSignIn();
@@ -1148,8 +1180,10 @@ app.addEventListener("submit", (event) => {
   run("save", button, () => saveWine(typedOnAdd()));
 });
 
-// Typing in the search field filters the list at once, with no AI.
+// Typing in the search field filters the list at once, with no AI. Typing on Toevoegen is kept as
+// the draft, so the wine is still there after a look at another screen.
 app.addEventListener("input", (event) => {
+  if (!editing && event.target.closest("#wine-form, #enrich-form")) draft = typedOnAdd() ?? draft;
   if (event.target.id !== "search") return;
   view.query = event.target.value;
   refreshList();

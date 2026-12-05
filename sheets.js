@@ -123,18 +123,21 @@ export function wineToRow(wine, header = HEADERS[TABS.wines]) {
 // The Wijnen tab's values (header first) to wines. Each wine carries `row`, its 1-based sheet
 // row, for later updates. Empty rows are skipped. A row typed into the sheet by hand has no id:
 // it gets a new one with `idIsNew: true`, and the caller writes it back so the id stays stable.
+// So does a row whose id an earlier row already has (a row copied in the sheet): the first keeps it.
 export function rowsToWines(values) {
   if (!values?.length) return [];
   const [header, ...rows] = values;
   const wines = [];
+  const seen = new Set();
   rows.forEach((row, i) => {
     if (!row?.some((cell) => !isBlank(cell))) return;
     const wine = wineFromRow(row, header);
     wine.row = i + 2;
-    if (!wine.id) {
+    if (!wine.id || seen.has(wine.id)) {
       wine.id = newWineId();
       wine.idIsNew = true;
     }
+    seen.add(wine.id);
     wines.push(wine);
   });
   return wines;

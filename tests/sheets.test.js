@@ -104,6 +104,17 @@ test("a row typed in by hand gets a new id, flagged so it is written back", () =
   assert.equal(rowsToWines([header, wineToRow(riscal)])[0].idIsNew, undefined);
 });
 
+test("a row copied in the sheet gets its own id; the first row keeps the shared one", () => {
+  const row = wineToRow(riscal);
+  const [first, copy, third] = rowsToWines([header, row, [...row], [...row]]);
+  assert.equal(first.id, riscal.id);
+  assert.equal(first.idIsNew, undefined);
+  assert.notEqual(copy.id, riscal.id);
+  assert.equal(copy.idIsNew, true);
+  assert.notEqual(third.id, copy.id);
+  assert.equal(third.idIsNew, true);
+});
+
 test("rowsToWines of an empty or header-only tab is an empty kelder", () => {
   assert.deepEqual(rowsToWines(undefined), []);
   assert.deepEqual(rowsToWines([header]), []);
