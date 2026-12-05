@@ -15,6 +15,7 @@ import {
   firstName, scoresFor, ownScore, saveScoreRequests, openBottlePlan, undoOpenPlan, addBottlePlan, openedFor, finishedWines,
   adoptIds, idRequests,
 } from "./tasting.js";
+import { createOfflineStore, updatedLabel, isOnline } from "./offline.js";
 
 // Registers the service worker so the app opens with no signal.
 // updateViaCache "none": the update check skips the HTTP cache for sw.js and files.js.
@@ -24,8 +25,10 @@ if ("serviceWorker" in navigator) {
 }
 
 const session = createSession(localStorage);
+const offlineStore = createOfflineStore(localStorage);
 const app = document.getElementById("app");
 let cellar = null; // { title, header, wines } once read
+let offlineSince = null; // when the stored copy on screen was read, while there's no connection
 let view = { query: "", chip: "all" }; // the Kelder list's search and chip
 let draft = null; // what was typed on Toevoegen and not saved yet
 let pending = null; // { wine } waiting on the duplicate question
@@ -98,6 +101,29 @@ function showChoose(problem = "") {
 
 function showBusy(text) {
   show(`${header()}<p class="busy" role="status">${esc(text)}</p>`);
+}
+
+// ---- Offline ----
+
+// The quiet line on the Kelder list, a wine and Gedronken while they show the stored copy.
+function offlineLine() {
+  return offlineSince ? `<p class="offline" role="status">Offline · bijgewerkt ${esc(updatedLabel(offlineSince))}</p>` : "";
+}
+
+// A short bar that says why nothing happened; the screen, and anything typed on it, stays.
+function flash(text) {
+  app.querySelector(".toast.alert")?.remove();
+  app.insertAdjacentHTML("beforeend", `<div class="toast alert" role="alert"><span>${esc(text)}</span></div>`);
+  const bar = app.lastElementChild;
+  setTimeout(() => bar.remove(), 4000);
+}
+
+// Writes, and anything that asks Gemini, call this first: offline it says "Geen verbinding" and
+// returns false, so the tap does nothing. Back online, the same tap works again.
+function requireConnection(text = "Geen verbinding. Wijzigen kan weer zodra je online bent.") {
+  if (isOnline()) return true;
+  flash(text);
+  return false;
 }
 
 // ---- Bottom navigation ----
@@ -220,7 +246,7 @@ function showKelder() {
       <div class="chips" role="group" aria-label="Filter">${chipsHtml()}</div>`
     : "";
   show(`${header(`${bottles(n)} · ${drinkNow} nu op hun best`, { settings: true })}
-    ${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
+    ${offlineLine()}${tools}<div id="list">${listHtml()}</div>${nav("cellar")}`);
 }
 
 // Search and chips redraw only the list, so the keyboard stays open while typing.
@@ -344,7 +370,7 @@ function showWine(id, from = "cellar") {
   const drinkWindow = [wine.drinkFrom, wine.drinkTo].some((y) => y != null) ? `${wine.drinkFrom ?? "…"}–${wine.drinkTo ?? "…"}` : null;
   show(`<header class="head"><button class="icon-btn back" data-action="back" aria-label="Terug">‹</button>
       <h1 tabindex="-1">${from === "finished" ? "Gedronken" : "Wijn"}</h1></header>
-    ${top}
+    ${offlineLine()}${top}
     <section class="card wine-top">${bottleIcon(wine.wineType, 30, 80)}
       <div class="txt">${wine.producer && wine.name ? `<p class="muted">${esc(wine.producer)}</p>` : ""}
         <h2>${esc(title)}</h2>
@@ -378,7 +404,7 @@ function showWine(id, from = "cellar") {
 
 // The bar after Fles open, with Ongedaan maken, while the undo lasts.
 function undoHtml() {
-  return undo ? `<div class="toast" role="status"><span>Fles geopend: ${esc(undo.title)}</span>
+  return undo ? `<div class="toast undo" role="status"><span>Fles geopend: ${esc(undo.title)}</span>
     <button data-action="undo-open">Ongedaan maken</button></div>` : "";
 }
 
@@ -387,7 +413,7 @@ function armUndo() {
   if (!undo) return;
   undo.timer = setTimeout(() => {
     undo = null;
-    app.querySelector(".toast")?.remove();
+    app.querySelector(".toast.undo")?.remove();
   }, UNDO_MS);
 }
 
@@ -413,7 +439,7 @@ function showFinished() {
     });
   }).join("");
   show(`${header(wines.length === 1 ? "1 wijn gedronken" : `${wines.length} wijnen gedronken`, { settings: true })}
-    <h2 tabindex="-1">Gedronken</h2>
+    ${offlineLine()}<h2 tabindex="-1">Gedronken</h2>
     ${top}
     ${cards || `<section class="card"><p>Nog niets gedronken. Wijnen waarvan alle flessen op zijn, komen hier met jullie scores.</p></section>`}
     ${nav("finished")}`);
@@ -525,14 +551,35 @@ async function keepIds(token) {
   }
 }
 
+// Reads the kelder and keeps a copy on the phone for reading offline.
+async function readAndKeep(token) {
+  cellar = await readCellar(token, session.cellarId());
+  offlineStore.save(me(), session.cellarId(), cellar);
+  offlineSince = null;
+}
+
+// No connection: the copy from the last read, if this phone has one for this account and kelder.
+function showStored() {
+  const copy = offlineStore.load(me(), session.cellarId());
+  if (!copy) return false;
+  cellar = copy.cellar;
+  offlineSince = copy.savedAt;
+  showKelder();
+  return true;
+}
+
 async function openCellar(token = session.token()) {
+  // Offline the stored copy opens at once, even after the Google token ran out.
+  if (!isOnline() && showStored()) return;
   if (!token) return showReconnect();
   showBusy("Je kelder wordt geopend…");
   try {
-    cellar = await readCellar(token, session.cellarId());
+    await readAndKeep(token);
     await keepIds(token);
     showKelder();
   } catch (err) {
+    // The phone said online, but Google couldn't be reached.
+    if (err.code === "offline" && showStored()) return;
     if (err.code === "expired") {
       session.tokenExpired();
       return showReconnect();
@@ -544,7 +591,7 @@ async function openCellar(token = session.token()) {
 // After a write: read the kelder again and say what changed, on the screen the write came from.
 // From Toevoegen, the typed wine is forgotten and the whole list shows.
 async function saved(token, message, { list = false } = {}) {
-  cellar = await readCellar(token, session.cellarId());
+  await readAndKeep(token);
   await keepIds(token);
   notice = message;
   if (list || current.name === "cellar") {
@@ -561,6 +608,7 @@ async function saved(token, message, { list = false } = {}) {
 // tabs it changes just before writing (ADR 0001), so two phones don't undo each other's bottles.
 // A failure offers `retry`; an expired token asks for a tap.
 async function write(busyText, retry, task, tabs = [TABS.wines]) {
+  if (!requireConnection()) return;
   try {
     const token = await tokenFromTap();
     showBusy(busyText);
@@ -723,6 +771,7 @@ function addAsSeparate() {
 }
 
 async function newCellar() {
+  if (!requireConnection("Geen verbinding. Een kelder maken kan alleen met internet.")) return;
   try {
     const token = await tokenFromTap(); // first, while the tap still allows a popup
     showBusy("Je kelder wordt gemaakt in je Google Drive…");
@@ -739,6 +788,7 @@ async function newCellar() {
 // The partner's kelder: pick the shared sheet in Google's file picker, check it's a kelder,
 // then remember it on this phone like a new one.
 async function partnerCellar() {
+  if (!requireConnection("Geen verbinding. Een kelder openen kan alleen met internet.")) return;
   try {
     const token = await tokenFromTap();
     let id;
@@ -759,6 +809,8 @@ async function partnerCellar() {
         <p class="links"><button class="link" data-action="choose">Terug</button></p>`);
     }
     session.rememberCellar(id);
+    offlineStore.save(me(), id, cellar);
+    offlineSince = null;
     await keepIds(token);
     showKelder();
   } catch (err) {
@@ -826,6 +878,8 @@ const actions = {
   "dup-new": addAsSeparate,
   "sign-out": () => {
     session.signedOut();
+    offlineStore.clear();
+    offlineSince = null;
     cellar = null;
     draft = null;
     pending = null;
@@ -882,6 +936,30 @@ fetch("icons/bottles.svg")
   .then((r) => (r.ok ? r.text() : ""))
   .then((svg) => document.body.insertAdjacentHTML("afterbegin", svg))
   .catch(() => {});
+
+// Back online with the stored copy on screen: read the kelder again and redraw the screen, unless
+// something is being typed. Without a valid token the line just goes; the next write asks for a tap
+// and re-reads before writing anyway.
+async function backOnline() {
+  if (!offlineSince || !cellar) return;
+  const token = session.token();
+  try {
+    if (!token) throw new AppError("expired");
+    await readAndKeep(token);
+    await keepIds(token);
+  } catch (err) {
+    if (err.code === "expired") session.tokenExpired();
+    if (err.code === "offline") return; // not really back yet: keep the line
+    offlineSince = null;
+    app.querySelector(".offline")?.remove();
+    return;
+  }
+  const typing = document.activeElement?.matches?.("textarea, input:not(#search)");
+  if (!app.querySelector(".offline") || typing) return app.querySelector(".offline")?.remove();
+  if (current.name === "wine") return showWine(current.id, current.from);
+  return current.name === "finished" ? showFinished() : showKelder();
+}
+window.addEventListener("online", () => backOnline());
 
 loadGis().catch(() => {}); // ready before the first tap; a tap retries if this failed
 start();

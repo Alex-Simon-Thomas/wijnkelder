@@ -95,6 +95,8 @@ body {
 
 .head-text { flex: 1; min-width: 0; }
 .meta { color: var(--muted); font-size: 0.85rem; margin: 2px 0 0; }
+/* While the screen shows the copy from the last read, with no connection. */
+.offline { color: var(--muted); font-size: 0.8rem; margin: 0; }
 
 h2 { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.35rem; }
 h1:focus, h2:focus { outline: none; }
@@ -260,6 +262,8 @@ a.btn { text-align: center; text-decoration: none; }
   background: var(--ink); color: var(--bg); box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
 }
 .toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "Geen verbinding" after a tap that needs internet: the whole line, wrapped if need be. */
+.toast.alert span { white-space: normal; }
 .toast button {
   flex-shrink: 0; font: inherit; font-weight: 600; padding: 6px 8px; cursor: pointer;
   color: var(--bg); background: none; border: 1px solid currentColor; border-radius: 8px;
