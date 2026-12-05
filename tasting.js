@@ -26,13 +26,17 @@ export function peopleFromSettings(settings) {
   return people;
 }
 
-// A person's first name: the one they signed in with, else a guess from their email ("sanne.devries@" → "Sanne").
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+
+// A person's first name: the one they signed in with, else a guess from their email
+// ("sanne.devries@" → "Sanne"; an initial is skipped: "j.devries@" → "Devries").
 export function firstName(email, people) {
   if (!email) return "Iemand";
   const known = people?.get(email.toLowerCase());
-  if (known) return known;
-  const word = email.split("@")[0].split(/[._+\-\d]/).find(Boolean) ?? email;
-  return word[0].toUpperCase() + word.slice(1).toLowerCase();
+  if (known) return capital(known);
+  const words = email.split("@")[0].split(/[._+\-\d]/).filter(Boolean);
+  const word = words.find((w) => w.length > 1) ?? words[0] ?? email;
+  return capital(word.toLowerCase());
 }
 
 // The kelder's tabs, read in one call, as the app uses them. `valuesByTab` maps a tab's title to

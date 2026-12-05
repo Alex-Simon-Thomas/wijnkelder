@@ -233,9 +233,9 @@ a.btn { text-align: center; text-decoration: none; }
 .star-row { display: flex; gap: 2px; margin-bottom: 8px; }
 .star {
   width: 44px; height: 44px; padding: 0; font-size: 1.9rem; line-height: 1; cursor: pointer;
-  color: var(--line); background: none; border: 0; border-radius: 8px;
+  color: var(--muted); opacity: 0.4; background: none; border: 0; border-radius: 8px;
 }
-.star.on { color: var(--accent); }
+.star.on { color: var(--accent); opacity: 1; }
 .star:focus-visible { outline: 2px solid var(--accent); }
 .score-form textarea {
   display: block; width: 100%; padding: 10px 12px; font: inherit; font-size: 1rem; color: var(--ink);

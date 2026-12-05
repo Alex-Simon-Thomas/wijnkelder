@@ -149,8 +149,17 @@ function windowText(wine) {
   }
 }
 
+// First names by email: the kelder's, plus your own as Google gives it, before your first score saves it.
+function people() {
+  const account = session.account();
+  const known = new Map(cellar.people);
+  if (account?.firstName && !known.has(account.email.toLowerCase())) known.set(account.email.toLowerCase(), account.firstName);
+  return known;
+}
+const nameOf = (email) => firstName(email, people());
+
 // A wine's scores, yours first.
-const wineScores = (wine) => scoresFor(cellar.scores, wine.id, { me: me(), people: cellar.people });
+const wineScores = (wine) => scoresFor(cellar.scores, wine.id, { me: me(), people: people() });
 
 // The line above a screen after a save; shown once.
 function noticeHtml() {
@@ -162,7 +171,7 @@ function noticeHtml() {
 // Scores in short, for a card: "Alex ★4 · Sanne ★5".
 function scoresShort(wine) {
   return wineScores(wine)
-    .map((s) => `${firstName(s.person, cellar.people)} ★${s.stars}`).join(" · ");
+    .map((s) => `${nameOf(s.person)} ★${s.stars}`).join(" · ");
 }
 
 // A wine on the Kelder list or Gedronken. The card opens the wine; `extra` sits beside it.
@@ -307,12 +316,12 @@ function scoresHtml(wine) {
     data-action="star" data-stars="${n}" role="radio" aria-checked="${n === stars}"
     aria-label="${n} ${n === 1 ? "ster" : "sterren"}">★</button>`).join("");
   const otherScores = others.map((s) => `<div class="score">
-      <p><b>${esc(firstName(s.person, cellar.people))}</b> <span class="stars" aria-label="${s.stars} van 5 sterren">${starText(s.stars)}</span></p>
+      <p><b>${esc(nameOf(s.person))}</b> <span class="stars" aria-label="${s.stars} van 5 sterren">${starText(s.stars)}</span></p>
       ${s.note ? `<p class="score-note">${esc(s.note)}</p>` : ""}</div>`).join("");
   return `<section class="card scores"><h2>Scores</h2>
     ${otherScores || `<p class="muted">${mine ? "Nog geen score van je partner." : "Nog geen scores."}</p>`}
     <form id="score-form" class="score-form" novalidate>
-      <p class="score-label"><b>Jouw score</b> <span class="muted small">${esc(firstName(me(), cellar.people))}</span></p>
+      <p class="score-label"><b>Jouw score</b> <span class="muted small">${esc(nameOf(me()))}</span></p>
       <div class="star-row" role="radiogroup" aria-label="Jouw score">${starButtons}</div>
       <label class="sr" for="score-note">Notitie bij je score</label>
       <textarea id="score-note" name="note" rows="2" maxlength="500" placeholder="Korte notitie (mag leeg blijven)">${esc(note)}</textarea>
@@ -359,7 +368,7 @@ function showWine(id, from = "cellar") {
     </dl></section>
     <section class="card"><h2>Geopend</h2>
       ${opened.length
-        ? `<ul class="opened">${opened.map((o) => `<li>${esc(dateLabel(o.date))} · ${esc(firstName(o.person, cellar.people))}</li>`).join("")}</ul>`
+        ? `<ul class="opened">${opened.map((o) => `<li>${esc(dateLabel(o.date))} · ${esc(nameOf(o.person))}</li>`).join("")}</ul>`
         : `<p class="muted">Nog geen fles geopend.</p>`}</section>
     <button class="btn" data-action="edit">Bewerken</button>
     <a class="btn" href="${esc(googleSearchUrl(wine))}" target="_blank" rel="noopener">Zoek op Google</a>

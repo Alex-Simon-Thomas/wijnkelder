@@ -176,6 +176,8 @@ test("people show by first name: the one they signed in with, else a guess from 
   assert.equal(firstName("ALEX@example.com", people), "Alex");
   assert.equal(firstName(SANNE, people), "Sanne");
   assert.equal(firstName("jdoe85@example.com", people), "Jdoe");
+  assert.equal(firstName("a.devries@example.com", people), "Devries");
+  assert.equal(firstName("x@example.com", new Map([["x@example.com", "alex"]])), "Alex");
   assert.equal(firstName(null, people), "Iemand");
 });
 
