@@ -15,7 +15,7 @@ import {
   firstName, scoresFor, ownScore, saveScoreRequests, openBottlePlan, undoOpenPlan, addBottlePlan, openedFor, finishedWines,
   adoptIds, idRequests,
 } from "./tasting.js";
-import { createOfflineStore, updatedLabel, isOnline } from "./offline.js";
+import { createOfflineStore, storedLine, isOnline } from "./offline.js";
 
 // Registers the service worker so the app opens with no signal.
 // updateViaCache "none": the update check skips the HTTP cache for sw.js and files.js.
@@ -28,7 +28,7 @@ const session = createSession(localStorage);
 const offlineStore = createOfflineStore(localStorage);
 const app = document.getElementById("app");
 let cellar = null; // { title, header, wines } once read
-let offlineSince = null; // when the stored copy on screen was read, while there's no connection
+let offlineSince = null; // when the stored copy on screen was read, until the kelder is read again
 let view = { query: "", chip: "all" }; // the Kelder list's search and chip
 let draft = null; // what was typed on Toevoegen and not saved yet
 let pending = null; // { wine } waiting on the duplicate question
@@ -106,13 +106,38 @@ function showBusy(text) {
 // ---- Offline ----
 
 // The quiet line on the Kelder list, a wine and Gedronken while they show the stored copy.
+// Online again (or online but Google out of reach), it offers to read the kelder again.
 function offlineLine() {
-  return offlineSince ? `<p class="offline" role="status">Offline · bijgewerkt ${esc(updatedLabel(offlineSince))}</p>` : "";
+  if (!offlineSince) return "";
+  const online = isOnline();
+  return `<p class="offline" role="status">${esc(storedLine(offlineSince, online))}${online
+    ? ` · <button class="link" data-action="refresh">Vernieuwen</button>` : ""}</p>`;
+}
+
+// Redraws the screen the stored copy was on, after reading the kelder again or a change of
+// connection. While something is being typed (the search too) only the line changes.
+function redrawStored() {
+  const line = app.querySelector(".offline");
+  if (!line) return;
+  if (document.activeElement?.matches?.("input, textarea")) {
+    if (offlineSince) line.outerHTML = offlineLine();
+    else line.remove();
+    return;
+  }
+  showCurrent();
+}
+
+// The Kelder list, a wine or Gedronken, whichever the person was on.
+function showCurrent() {
+  if (current.name === "wine") return showWine(current.id, current.from);
+  return current.name === "finished" ? showFinished() : showKelder();
 }
 
 // A short bar that says why nothing happened; the screen, and anything typed on it, stays.
+// It replaces the undo bar, as an undo can't be written offline either.
 function flash(text) {
-  app.querySelector(".toast.alert")?.remove();
+  endUndo();
+  app.querySelector(".toast")?.remove();
   app.insertAdjacentHTML("beforeend", `<div class="toast alert" role="alert"><span>${esc(text)}</span></div>`);
   const bar = app.lastElementChild;
   setTimeout(() => bar.remove(), 4000);
@@ -507,6 +532,8 @@ function showError(err, retry) {
   retryAction = retry;
   if (code === "not-found" || code === "not-a-cellar") {
     cellar = null;
+    offlineStore.clear(); // a kelder that can't be opened any more doesn't open offline either
+    offlineSince = null;
     return showChoose(MESSAGES[code]);
   }
   const signedIn = Boolean(session.account());
@@ -551,11 +578,16 @@ async function keepIds(token) {
   }
 }
 
-// Reads the kelder and keeps a copy on the phone for reading offline.
+// Keeps the kelder just read on the phone, for reading offline.
+function keep(cellarId) {
+  offlineStore.save(me(), cellarId, cellar);
+  offlineSince = null;
+}
+
+// Reads the kelder and keeps a copy on the phone.
 async function readAndKeep(token) {
   cellar = await readCellar(token, session.cellarId());
-  offlineStore.save(me(), session.cellarId(), cellar);
-  offlineSince = null;
+  keep(session.cellarId());
 }
 
 // No connection: the copy from the last read, if this phone has one for this account and kelder.
@@ -600,8 +632,7 @@ async function saved(token, message, { list = false } = {}) {
     view = { query: "", chip: "all" };
     return showKelder();
   }
-  if (current.name === "wine") return showWine(current.id, current.from);
-  return showFinished();
+  return showCurrent();
 }
 
 // Every write: a token first (from the tap, so Google's popup may open), then a fresh read of the
@@ -809,8 +840,7 @@ async function partnerCellar() {
         <p class="links"><button class="link" data-action="choose">Terug</button></p>`);
     }
     session.rememberCellar(id);
-    offlineStore.save(me(), id, cellar);
-    offlineSince = null;
+    keep(id);
     await keepIds(token);
     showKelder();
   } catch (err) {
@@ -839,6 +869,8 @@ function start() {
 const actions = {
   "sign-in": signInAndRoute,
   reconnect: signInAndRoute,
+  // Vernieuwen on the stored copy: read the kelder again, with one tap to Google if the token ran out.
+  refresh: () => (session.token() ? openCellar() : signInAndRoute()),
   "new-cellar": newCellar,
   "partner-cellar": partnerCellar,
   choose: () => showChoose(),
@@ -892,7 +924,7 @@ const actions = {
 
 // Taps that open a Google window may always start over: if Google never reports a closed popup
 // or picker, they'd stay locked.
-const SIGN_IN = new Set(["sign-in", "reconnect", "retry", "partner-cellar"]);
+const SIGN_IN = new Set(["sign-in", "reconnect", "refresh", "retry", "partner-cellar"]);
 let busy = false;
 
 // One tap at a time: no second kelder or second wine from a double tap. Screen changes are never
@@ -937,29 +969,29 @@ fetch("icons/bottles.svg")
   .then((svg) => document.body.insertAdjacentHTML("afterbegin", svg))
   .catch(() => {});
 
-// Back online with the stored copy on screen: read the kelder again and redraw the screen, unless
-// something is being typed. Without a valid token the line just goes; the next write asks for a tap
-// and re-reads before writing anyway.
+// Back online with the stored copy on screen: read the kelder again and redraw. Without a valid
+// token, or if Google is still out of reach, the copy stays and its line offers Vernieuwen.
 async function backOnline() {
   if (!offlineSince || !cellar) return;
   const token = session.token();
-  try {
-    if (!token) throw new AppError("expired");
-    await readAndKeep(token);
-    await keepIds(token);
-  } catch (err) {
-    if (err.code === "expired") session.tokenExpired();
-    if (err.code === "offline") return; // not really back yet: keep the line
-    offlineSince = null;
-    app.querySelector(".offline")?.remove();
-    return;
+  const who = me();
+  const cellarId = session.cellarId();
+  if (token) {
+    try {
+      const fresh = await readCellar(token, cellarId);
+      // Signed out, or another kelder opened, while this read was on its way: drop it.
+      if (me() !== who || session.cellarId() !== cellarId || !offlineSince) return;
+      cellar = fresh;
+      keep(cellarId);
+      await keepIds(token);
+    } catch (err) {
+      if (err.code === "expired") session.tokenExpired();
+    }
   }
-  const typing = document.activeElement?.matches?.("textarea, input:not(#search)");
-  if (!app.querySelector(".offline") || typing) return app.querySelector(".offline")?.remove();
-  if (current.name === "wine") return showWine(current.id, current.from);
-  return current.name === "finished" ? showFinished() : showKelder();
+  redrawStored();
 }
 window.addEventListener("online", () => backOnline());
+window.addEventListener("offline", () => redrawStored());
 
 loadGis().catch(() => {}); // ready before the first tap; a tap retries if this failed
 start();

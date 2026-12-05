@@ -2,7 +2,7 @@
 // Gemini-sleutel, and gone after signing out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createOfflineStore, updatedLabel, isOnline } from "../offline.js";
+import { createOfflineStore, updatedLabel, storedLine, isOnline } from "../offline.js";
 
 function fakeStorage() {
   const data = new Map();
@@ -96,4 +96,11 @@ test("online follows the browser's own flag", () => {
   assert.equal(isOnline({ onLine: true }), true);
   assert.equal(isOnline({ onLine: false }), false);
   assert.equal(isOnline(undefined), true, "no navigator (Node): assume online");
+});
+
+test("the line over the stored copy says Offline only while there is no connection", () => {
+  const now = new Date("2026-12-05T18:00:00");
+  const savedAt = new Date("2026-12-05T14:05:00").getTime();
+  assert.equal(storedLine(savedAt, false, now), "Offline · bijgewerkt 14:05");
+  assert.equal(storedLine(savedAt, true, now), "Bijgewerkt 14:05");
 });

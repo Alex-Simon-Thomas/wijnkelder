@@ -65,3 +65,10 @@ export function updatedLabel(savedAt, now = new Date()) {
   const year = d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${year} ${time}`;
 }
+
+// The line over a stored copy: "Offline · bijgewerkt 14:05", or once there is a connection again
+// (and the kelder isn't read yet) "Bijgewerkt 14:05".
+export function storedLine(savedAt, online, now = new Date()) {
+  const when = updatedLabel(savedAt, now);
+  return online ? `Bijgewerkt ${when}` : `Offline · bijgewerkt ${when}`;
+}
