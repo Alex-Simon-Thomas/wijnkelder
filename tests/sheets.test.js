@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEADERS, TABS, WINE_COLUMNS, SCHEMA_VERSION, CELLAR_TITLE,
-  wineFromRow, wineToRow, rowsToWines, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, settingRow, newWineId,
+  wineFromRow, wineToRow, rowsToWines, columnLetter, cellRange, newCellarRequest, missingTabs, settingsFromRows, settingRowsFromValues, settingRequest, newWineId,
   scoresFromRows, openedFromRows, recordToRow, wineCellRequest, setCellRequest, OPENED_COLUMNS,
 } from "../sheets.js";
 
@@ -159,11 +159,17 @@ test("wineCellRequest writes a field in the sheet's format, or nothing without a
   assert.equal(setCellRequest(7, 2, 0, 3).updateCells.rows[0].values[0].userEnteredValue.numberValue, 3);
 });
 
-test("settingRow finds a setting's sheet row below the header, or null", () => {
-  const values = [["sleutel", "waarde"], ["versie", 1], [" gemini-sleutel ", "abc"]];
-  assert.equal(settingRow(values, "versie"), 2);
-  assert.equal(settingRow(values, "gemini-sleutel"), 3);
-  assert.equal(settingRow(values, "sleutel"), null);
-  assert.equal(settingRow([], "versie"), null);
-  assert.equal(settingRow(undefined, "versie"), null);
+test("settingRowsFromValues finds each setting's row below the header, and never keeps a value", () => {
+  const rows = settingRowsFromValues([["sleutel", "waarde"], ["versie", 1], [" gemini-sleutel ", "geheim"], ["versie", 2]]);
+  assert.deepEqual(rows, { versie: 2, "gemini-sleutel": 3 });
+  assert.ok(!JSON.stringify(rows).includes("geheim"));
+  assert.deepEqual(settingRowsFromValues(undefined), {});
+});
+
+test("settingRequest overwrites a setting's value cell, or adds a row for a new one", () => {
+  const over = settingRequest(5, { "gemini-sleutel": 3 }, "gemini-sleutel", "abc").updateCells;
+  assert.deepEqual(over.range, { sheetId: 5, startRowIndex: 2, endRowIndex: 3, startColumnIndex: 1, endColumnIndex: 2 });
+  assert.equal(over.rows[0].values[0].userEnteredValue.stringValue, "abc");
+  const added = settingRequest(5, {}, "gemini-sleutel", "abc").appendCells;
+  assert.deepEqual(added.rows[0].values.map((v) => v.userEnteredValue.stringValue), ["gemini-sleutel", "abc"]);
 });

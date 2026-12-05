@@ -2,11 +2,11 @@
 // Gedronken, Settings, and short Dutch errors.
 import {
   loadGis, loadPicker, signIn, getAccount, createCellar, readCellar, readTabs, appendWine, updateWineCells, applyRequests,
-  pickSheet, saveSetting, sheetUrl, AppError,
+  pickSheet, sheetUrl, AppError,
 } from "./google.js";
 import { enrich, testKey, cleanKey, keyHint, GEMINI_KEY_SETTING, GEMINI_KEY_PAGE, GeminiError } from "./gemini.js";
 import { createSession } from "./session.js";
-import { newWineId, cellRange, wineCellRequest, TABS, WINE_TYPES } from "./sheets.js";
+import { newWineId, cellRange, wineCellRequest, settingRequest, TABS, WINE_TYPES } from "./sheets.js";
 import {
   CHIPS, typeLabel, visibleWines, cellarSummary, windowState, wineTitle, findDuplicate, inStock, googleSearchUrl,
 } from "./cellar.js";
@@ -40,6 +40,7 @@ let undo = null; // { opened, title, timer } for a few seconds after Fles open (
 
 const UNDO_MS = 8000;
 let enrichNote = null; // { kind: "ok" | "error" | "need-key", code, text } under Aanvullen
+let enriched = {}; // the form values the last Aanvullen filled in, to tell them from what was typed
 
 const thisYear = () => new Date().getFullYear();
 const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local time
@@ -388,16 +389,15 @@ const GEMINI_MESSAGES = {
   "gemini-error": "Er ging iets mis bij Gemini. Probeer het zo opnieuw, of vul de velden zelf in.",
 };
 
-// A Gemini failure's code, with anything unexpected as gemini-error. Logged, as neither holds the key:
-// a GeminiError carries only Google's status and reason.
-function geminiCode(err) {
+// Logs a Gemini failure and returns its code, with anything unexpected as gemini-error. Neither log
+// holds the key: a GeminiError carries only Google's status and reason.
+function logGeminiError(err) {
   if (err instanceof GeminiError) console.warn("Gemini:", err.message);
   else console.error(err);
   return err instanceof GeminiError && GEMINI_MESSAGES[err.code] ? err.code : "gemini-error";
 }
 
-// Gemini fills in the form from the typed name: its answer replaces every field it can fill.
-// Nothing is saved: the person checks the form first.
+// Gemini fills in the form from the typed name. Nothing is saved: the person checks the form first.
 async function enrichWine() {
   draft = typedOnAdd() ?? draft;
   const text = draft.enrich.trim();
@@ -405,7 +405,7 @@ async function enrichWine() {
     enrichNote = { kind: "error", text: "Typ eerst de naam van de wijn, zoals op het etiket." };
     return showAdd(draft);
   }
-  if (!requireConnection("Geen verbinding. Aanvullen werkt alleen met internet; de velden kun je ook zelf invullen.")) return;
+  if (!requireConnection(GEMINI_MESSAGES.offline)) return;
   const key = geminiKey();
   if (!key && offlineSince) {
     // The copy kept on the phone leaves the key out: it is known again once the kelder is read.
@@ -418,23 +418,34 @@ async function enrichWine() {
   }
   app.querySelector("#enrich-status").textContent = "Gemini vult de wijn aan, dat kan even duren…";
   app.querySelector("#enrich-form + .note, #enrich-form + .card.error")?.remove(); // the previous answer's line
+  let result;
   try {
-    const { values, filled } = await enrich(key, text, { year: thisYear() });
+    result = await enrich(key, text, { year: thisYear() });
+  } catch (err) {
+    result = { err };
+  }
+  // Screens stay free while Gemini answers. Only Toevoegen takes the answer: never Bewerken.
+  if (editing) return;
+  const onAdd = Boolean(app.querySelector("#enrich-form"));
+  const typed = (onAdd && typedOnAdd()) || draft;
+  if (result.err) {
+    const code = logGeminiError(result.err);
+    enrichNote = { kind: "error", code, text: GEMINI_MESSAGES[code] };
+    draft = typed;
+  } else {
+    const { values, filled } = result;
+    // What the last Aanvullen filled in and nobody changed is cleared first, so nothing of an earlier
+    // wine stays behind; what the person typed stays where Gemini has nothing better.
+    const stale = Object.entries(enriched).filter(([k, v]) => typed[k] === v).map(([k]) => [k, ""]);
+    draft = { ...typed, ...Object.fromEntries(stale), ...values };
+    enriched = values;
     const missing = Object.keys(ENRICH_FIELDS).filter((label) => !ENRICH_FIELDS[label].some((k) => filled.includes(k)));
-    // A field Gemini couldn't fill is emptied, so nothing of an earlier wine stays behind.
-    // Voorraad, price, shop and occasion are the person's own and stay.
-    const cleared = Object.fromEntries(Object.values(ENRICH_FIELDS).flat().map((k) => [k, ""]));
-    draft = { ...(typedOnAdd() ?? draft), ...cleared, ...values };
     enrichNote = {
       kind: "ok",
       text: `Aangevuld door Gemini. Controleer de velden voor je opslaat.${missing.length ? ` Niet ingevuld: ${missing.join(", ")}.` : ""}`,
     };
-  } catch (err) {
-    draft = typedOnAdd() ?? draft;
-    const code = geminiCode(err);
-    enrichNote = { kind: "error", code, text: GEMINI_MESSAGES[code] };
   }
-  if (app.querySelector("#wine-form")) showAdd(draft);
+  if (onAdd) showAdd(draft);
 }
 
 // Where the key screen goes back to: after Nieuwe kelder ("new") the Kelder, else where it came from.
@@ -465,7 +476,7 @@ function showKeySetup({ from = "new", error = "" } = {}) {
         ${error ? `<p class="field-error" id="e-key">${esc(error)}</p>` : ""}</div>
       <button class="btn primary" type="submit">Testen en opslaan</button>
     </form>
-    <p class="muted small">Gratis zijn ongeveer 20 vragen per dag, voor het hele huishouden samen. De sleutel staat in het tabblad Instellingen van je kelder-sheet.</p>
+    <p class="muted small">Gratis kan het hele huishouden samen zo'n 40 keer per dag aanvullen of om wijnadvies vragen. De sleutel staat in het tabblad Instellingen van je kelder-sheet.</p>
     <p class="links">${from === "new"
       ? `<button class="link" data-action="key-skip">Overslaan, de app werkt ook zonder Gemini</button>`
       : `<button class="link" data-action="key-cancel" data-from="${esc(from)}">Annuleren</button>`}</p>`);
@@ -477,28 +488,24 @@ const keyTestMessage = (code) => (code === "gemini-key"
   ? "Gemini accepteert deze sleutel niet. Kopieer de hele sleutel opnieuw, of maak een nieuwe in AI Studio."
   : GEMINI_MESSAGES[code]);
 
-// Tests the pasted key with one small call, then writes it into the kelder's Instellingen tab.
-async function saveKey(text, from) {
-  if (!requireConnection()) return;
+// Tests the pasted key with one small call, then writes it into the kelder's Instellingen tab,
+// over the row it had or in a new one, found in the fresh read just before writing.
+function saveKey(text, from) {
   const key = cleanKey(text);
   if (!key) return showKeySetup({ from, error: "Dit lijkt geen Gemini-sleutel. Kopieer de hele sleutel uit AI Studio en plak hem opnieuw." });
-  try {
-    const token = await tokenFromTap(); // first, while the tap still allows Google's popup
-    showBusy("De sleutel wordt getest…");
+  return write("De sleutel wordt getest…", () => saveKey(text, from), async (token, fresh) => {
     try {
       await testKey(key);
     } catch (err) {
       if (!(err instanceof GeminiError)) throw err;
-      return showKeySetup({ from, error: keyTestMessage(geminiCode(err)) });
+      return showKeySetup({ from, error: keyTestMessage(logGeminiError(err)) });
     }
     showBusy("De sleutel wordt opgeslagen…");
-    await saveSetting(token, session.cellarId(), GEMINI_KEY_SETTING, key);
+    const sheetId = fresh.sheetIds[TABS.settings];
+    await applyRequests(token, session.cellarId(), [settingRequest(sheetId, fresh.settingRows, GEMINI_KEY_SETTING, key)]);
     cellar.settings = { ...cellar.settings, [GEMINI_KEY_SETTING]: key };
     keyBack(from, from === "add" ? "Gemini-sleutel opgeslagen." : "Gemini-sleutel opgeslagen. Aanvullen werkt nu op Toevoegen.");
-  } catch (err) {
-    if (err.code === "expired") session.tokenExpired();
-    showError(err, () => saveKey(text, from));
-  }
+  }, [TABS.settings]);
 }
 
 // The same producer, name and vintage is already in the kelder: add bottles, or save it apart.

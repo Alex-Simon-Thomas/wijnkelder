@@ -277,3 +277,15 @@ test("a key is tested with one call to the first model", async () => {
   await testKey(KEY, fake);
   assert.deepEqual(fake.models, [MODELS[0]]);
 });
+
+test("a key test that finds every model busy fails: the key was never checked", async () => {
+  await assert.rejects(testKey(KEY, perModel({ [MODELS[0]]: busy, [MODELS[1]]: busy })), { code: "gemini-busy" });
+  await testKey(KEY, perModel({ [MODELS[0]]: busy, [MODELS[1]]: [200, answer('{"ok": true}')] }));
+});
+
+test("a 403 for another reason than the key is not sent to Settings", () => {
+  const other = errorFromResponse(403, { error: { status: "PERMISSION_DENIED", details: [{ reason: "MODEL_NOT_AVAILABLE_IN_REGION" }] } });
+  assert.equal(other.code, "gemini-error");
+  const denied = errorFromResponse(403, { error: { status: "PERMISSION_DENIED", details: [{ reason: "ACCESS_DENIED" }] } });
+  assert.equal(denied.code, "gemini-key");
+});

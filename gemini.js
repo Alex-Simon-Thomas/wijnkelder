@@ -205,7 +205,9 @@ export function errorFromResponse(status, body) {
   const detail = [`HTTP ${status}`, error.status, ...reasons].filter(Boolean).join(" ");
 
   const badKey = reasons.some((r) => /API_KEY/.test(r)) || /api key/i.test(message);
-  if (status === 401 || status === 403 || (status === 400 && badKey)) return new GeminiError("gemini-key", detail);
+  // A 403 is about the key unless Google names another reason (a model not offered here, say).
+  const keyDenied = status === 403 && (!reasons.length || badKey || reasons.some((r) => /ACCESS_DENIED|SERVICE_DISABLED/.test(r)));
+  if (status === 401 || keyDenied || (status === 400 && badKey)) return new GeminiError("gemini-key", detail);
   if (status === 429) {
     // Per day unless Google says per minute, or asks to retry within two minutes.
     const retry = details.map((d) => parseFloat(d?.retryDelay)).find(Number.isFinite);
@@ -274,7 +276,7 @@ export async function ask(key, body, options = {}) {
       failures.push(err);
     }
   }
-  return Promise.reject(failures.find((e) => e.code === "gemini-busy") ?? failures.at(-1));
+  throw failures.find((e) => e.code === "gemini-busy") ?? failures.at(-1);
 }
 
 // Fills in a wine from what the person typed: { values, filled } for the form.
@@ -283,12 +285,13 @@ export async function enrich(key, text, { year, ...options }) {
   return enrichFromAnswer(response, { year });
 }
 
-// One small call to check a pasted key before it is saved. A reached limit means the key works.
+// One small call to check a pasted key before it is saved, passed on to the backup when a model is busy.
+// A reached daily limit means Google knew the key, so it works. Busy everywhere is an error: the key
+// was never checked, so it isn't saved.
 export async function testKey(key, options) {
   try {
-    await generate(key, requestBody('Antwoord met {"ok": true}'), { ...options, model: MODELS[0] });
+    await ask(key, requestBody('Antwoord met {"ok": true}'), options);
   } catch (err) {
-    if (err.code === "gemini-limit" || err.code === "gemini-busy") return;
-    throw err;
+    if (err.code !== "gemini-limit") throw err;
   }
 }

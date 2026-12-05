@@ -300,8 +300,19 @@ export function recordCellRequests(sheetId, header, row, record, columns) {
     .map(([key, value]) => setCellRequest(sheetId, row, index.get(columns[key]), value ?? ""));
 }
 
-// The 1-based sheet row of a setting in the Instellingen tab's values, or null if it isn't there.
-export function settingRow(values, key) {
-  const i = (values ?? []).findIndex((row, n) => n > 0 && String(row?.[0] ?? "").trim() === key);
-  return i === -1 ? null : i + 1;
+// Where each setting is in the Instellingen tab: { key: 1-based row }. Only rows, never values, so it
+// may be kept with the kelder's offline copy (the Gemini-sleutel is a value).
+export function settingRowsFromValues(values) {
+  const rows = {};
+  (values ?? []).forEach((row, i) => {
+    const key = String(row?.[0] ?? "").trim();
+    if (i > 0 && key && !(key in rows)) rows[key] = i + 1;
+  });
+  return rows;
+}
+
+// Writes one setting: over its value cell when the tab has a row for it, else as a new row.
+export function settingRequest(sheetId, settingRows, key, value) {
+  const row = settingRows?.[key];
+  return row ? setCellRequest(sheetId, row, 1, value) : appendRowRequest(sheetId, [key, value]);
 }

@@ -1,6 +1,6 @@
 // Google sign-in (Google Identity Services, token model) and the Sheets and Drive calls.
 // Browser only. Every failure becomes an AppError with a code the screens know.
-import { newCellarRequest, missingTabs, wineToRow, cellRange, settingRow, HEADERS, TABS } from "./sheets.js";
+import { newCellarRequest, missingTabs, wineToRow, cellRange, HEADERS, TABS } from "./sheets.js";
 import { cellarFromValues } from "./tasting.js";
 
 // Public by design (ADR 0003): browser sign-in has no secret.
@@ -119,29 +119,6 @@ export async function readCellar(token, cellarId) {
   return { title: meta.properties.title, ...(await readTabs(token, cellarId, Object.values(TABS), sheetIds)) };
 }
 
-// The Instellingen tab's values, header row first.
-async function readSettings(token, cellarId) {
-  const range = encodeURIComponent(TABS.settings);
-  const values = await call(`${SHEETS}/${encodeURIComponent(cellarId)}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`, token);
-  return values.values ?? [];
-}
-
-// Writes one setting in the Instellingen tab: over its row if it has one, else in a new row. RAW, as text.
-export async function saveSetting(token, cellarId, key, value) {
-  const id = encodeURIComponent(cellarId);
-  const values = await readSettings(token, cellarId);
-  const row = settingRow(values, key);
-  if (row) {
-    const range = encodeURIComponent(`'${TABS.settings}'!B${row}`);
-    await call(`${SHEETS}/${id}/values/${range}?valueInputOption=RAW`, token, { method: "PUT", body: { values: [[value]] } });
-    return;
-  }
-  const range = encodeURIComponent(`'${TABS.settings}'!A1`);
-  await call(`${SHEETS}/${id}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
-    method: "POST",
-    body: { values: values.length ? [[key, value]] : [HEADERS[TABS.settings], [key, value]] },
-  });
-}
 
 // Reads the named tabs in one call, for the re-read just before a write (ADR 0001).
 // Tabs not named come back empty; `sheetIds` are passed through for the write's requests.

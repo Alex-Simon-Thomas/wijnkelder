@@ -2,7 +2,7 @@
 // the writes that change them. Pure functions only, so Node's test runner can check them.
 import {
   TABS, SCORE_COLUMNS, OPENED_COLUMNS, recordToRow, recordCellRequests,
-  appendRowRequest, deleteRowRequest, wineCellRequest, settingsFromRows,
+  appendRowRequest, deleteRowRequest, wineCellRequest, settingsFromRows, settingRowsFromValues,
   rowsToWines, scoresFromRows, openedFromRows,
 } from "./sheets.js";
 import { normalize, wineTitle } from "./cellar.js";
@@ -53,6 +53,7 @@ export function cellarFromValues(valuesByTab, sheetIds = {}) {
     openedHeader: tab(TABS.opened)[0] ?? [],
     opened: openedFromRows(tab(TABS.opened)),
     settings,
+    settingRows: settingRowsFromValues(tab(TABS.settings)),
     people: peopleFromSettings(settings),
   };
 }
